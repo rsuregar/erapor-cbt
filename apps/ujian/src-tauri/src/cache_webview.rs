@@ -28,6 +28,33 @@ pub fn bersihkan_jika_versi_berubah(
     true
 }
 
+/// Hapus hanya entri penolakan izin geolokasi yang tersimpan di berkas `Preferences` WebView2
+/// saat versi naik, agar handler `on_permission_request` (`Allow`) bisa bekerja kembali bagi
+/// perangkat yang sebelumnya sempat tertolak otomatis di versi lama.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub fn reset_izin_geolokasi_preferences(berkas_preferences: &Path) -> bool {
+    let Ok(isi) = fs::read_to_string(berkas_preferences) else {
+        return false;
+    };
+    let Ok(mut json) = serde_json::from_str::<serde_json::Value>(&isi) else {
+        return false;
+    };
+    let dihapus = json
+        .get_mut("profile")
+        .and_then(|v| v.get_mut("content_settings"))
+        .and_then(|v| v.get_mut("exceptions"))
+        .and_then(|v| v.as_object_mut())
+        .and_then(|obj| obj.remove("geolocation"))
+        .is_some();
+    if !dihapus {
+        return false;
+    }
+    if let Ok(baru) = serde_json::to_string(&json) {
+        return fs::write(berkas_preferences, baru).is_ok();
+    }
+    false
+}
+
 /// Dipanggil di awal startup sebelum WebView dibuat agar berkas cache & Service Worker
 /// tidak terkunci oleh proses WebView, sambil menjaga Local Storage, IndexedDB, dan SQLite.
 pub fn bersihkan_cache_saat_naik_versi(identifier: &str, versi_sekarang: &str) {
@@ -48,14 +75,20 @@ pub fn bersihkan_cache_saat_naik_versi(identifier: &str, versi_sekarang: &str) {
         }
 
         let mut targets = Vec::new();
+        let mut prefs = Vec::new();
         for b in basis {
             let profil = b.join(identifier).join("EBWebView").join("Default");
             targets.push(profil.join("Service Worker"));
             targets.push(profil.join("Cache"));
             targets.push(profil.join("Code Cache"));
+            prefs.push(profil.join("Preferences"));
         }
 
-        bersihkan_jika_versi_berubah(&dir_penanda, &targets, versi_sekarang);
+        if bersihkan_jika_versi_berubah(&dir_penanda, &targets, versi_sekarang) {
+            for p in prefs {
+                reset_izin_geolokasi_preferences(&p);
+            }
+        }
     }
 
     #[cfg(target_os = "macos")]
@@ -192,5 +225,27 @@ mod tests {
             fs::read_to_string(dir_penanda.join(BERKAS_PENANDA_VERSI)).unwrap(),
             "0.10.5"
         );
+    }
+
+    #[test]
+    fn reset_preferences_hanya_menghapus_entri_geolocation() {
+        let tmp = TempDirGuard::new("prefs");
+        let prefs = tmp.0.join("Preferences");
+        fs::write(
+            &prefs,
+            r#"{"profile":{"content_settings":{"exceptions":{"geolocation":{"https://tauri.localhost,*":{"setting":2}},"notifications":{"https://example.com,*":{"setting":1}}}}},"lain":true}"#,
+        )
+        .unwrap();
+
+        assert!(reset_izin_geolokasi_preferences(&prefs));
+        let hasil: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&prefs).unwrap()).unwrap();
+        assert!(hasil["profile"]["content_settings"]["exceptions"]["geolocation"].is_null());
+        assert_eq!(
+            hasil["profile"]["content_settings"]["exceptions"]["notifications"]["https://example.com,*"]["setting"],
+            1
+        );
+        assert_eq!(hasil["lain"], true);
+        assert!(!reset_izin_geolokasi_preferences(&prefs));
     }
 }

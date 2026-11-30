@@ -8,6 +8,7 @@ use tauri_plugin_opener::OpenerExt;
 mod cache_webview;
 mod kios_macos;
 mod kios_windows;
+mod lokasi_macos;
 mod media;
 mod pembaruan;
 
@@ -371,7 +372,11 @@ pub fn run() {
         &context.config().identifier,
         &penanda_versi,
     );
-    let mut builder = tauri::Builder::default();
+    let mut builder = tauri::Builder::default().on_permission_request(|_, kind| match kind {
+        // Exam Browser perlu akses geolokasi tanpa popup browser (yang bisa terhalang fullscreen/alwaysOnTop di Windows).
+        tauri::webview::PermissionKind::Geolocation => tauri::webview::PermissionResponse::Allow,
+        _ => tauri::webview::PermissionResponse::Default,
+    });
     // Updater hanya didaftarkan bila build membawa pubkey (plugins.updater dari --config CI).
     if pembaruan::aktif(context.config()) {
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
@@ -430,6 +435,8 @@ pub fn run() {
             atur_tetap_menyala,
             jumlah_monitor,
             buka_pengaturan_wifi,
+            lokasi_macos::izin_lokasi_desktop,
+            lokasi_macos::ambil_lokasi_desktop,
             media::unduh_media,
             media::hapus_media,
             pembaruan::pembaruan_tersedia,
