@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { pilihPembaruan, pilihUnduhan, type RilisGithub } from './pembaruan'
+import { Capacitor } from '@capacitor/core'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cekPembaruan, pilihPembaruan, pilihUnduhan, type RilisGithub } from './pembaruan'
 
 const rilis = (tag: string, berkas: string[], ekstra: Partial<RilisGithub> = {}): RilisGithub => ({
     tag_name: tag,
@@ -247,5 +248,66 @@ describe('pilihUnduhan', () => {
         expect(hasil.macos_intel?.versi).toBe('0.10.1')
         expect(hasil.macos_intel?.unduh).toBe('https://dl/v0.10.1/cbt-al-akhyar-macos-v0.10.1-b8-x64.dmg')
         expect(hasil.android?.versi).toBe('0.10.1')
+    })
+})
+
+describe('cekPembaruan ({ paksa })', () => {
+    afterEach(() => {
+        vi.restoreAllMocks()
+        vi.unstubAllGlobals()
+    })
+
+    it('memakai cache saat cek biasa, dan melewati cache + cache HTTP saat paksa: true', async () => {
+        vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('android')
+        const store = new Map<string, string>([
+            [
+                'cbt:cek-pembaruan',
+                JSON.stringify({ pada: Date.now(), versiApp: __VERSI_APP__, info: null }),
+            ],
+        ])
+        vi.stubGlobal('localStorage', {
+            getItem: (k: string) => store.get(k) ?? null,
+            setItem: (k: string, v: string) => {
+                store.set(k, v)
+            },
+        })
+        const fetchMock = vi.fn().mockResolvedValue({
+            ok: true,
+            status: 200,
+            json: async () => [rilis('v99.0.0', ['cbt-al-akhyar-android-v99.0.0-release.apk'])],
+        })
+        vi.stubGlobal('fetch', fetchMock)
+
+        // Cek biasa masih membaca cache null tanpa memanggil jaringan
+        await expect(cekPembaruan()).resolves.toBeNull()
+        expect(fetchMock).not.toHaveBeenCalled()
+
+        // Cek paksa melewati localStorage + HTTP cache dan langsung menemukan v99.0.0
+        const hasil = await cekPembaruan({ paksa: true })
+        expect(hasil?.versi).toBe('99.0.0')
+        expect(fetchMock).toHaveBeenCalledTimes(1)
+        expect(fetchMock.mock.calls[0]?.[1]).toEqual(
+            expect.objectContaining({ cache: 'no-store' }),
+        )
+        // Cache lokal ikut diperbarui agar panggilan berikutnya konsisten
+        await expect(cekPembaruan()).resolves.toEqual(expect.objectContaining({ versi: '99.0.0' }))
+        expect(fetchMock).toHaveBeenCalledTimes(1)
+    })
+
+    it('memberi pesan jelas bila batas API GitHub (403/429) tercapai', async () => {
+        vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('android')
+        vi.stubGlobal('localStorage', {
+            getItem: () => null,
+            setItem: () => undefined,
+        })
+        vi.stubGlobal(
+            'fetch',
+            vi.fn().mockResolvedValue({
+                ok: false,
+                status: 403,
+            }),
+        )
+
+        await expect(cekPembaruan({ paksa: true })).rejects.toThrow(/Batas cek pembaruan/i)
     })
 })

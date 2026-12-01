@@ -26,7 +26,7 @@ export function SpanduPwaDesktop() {
     const os = osDesktop()
     const { data } = useQuery({
         queryKey: ['unduhan-app'],
-        queryFn: cariUnduhan,
+        queryFn: () => cariUnduhan(),
         initialData: UNDUHAN_TERBARU,
         enabled: terpasang && online,
         staleTime: 60 * 60 * 1000,

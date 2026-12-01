@@ -1,6 +1,6 @@
 import { IndikatorKoneksi } from "@/komponen/IndikatorKoneksi";
 import { Masukan } from "@/komponen/Masukan";
-import { SpanduPembaruan } from "@/komponen/SpanduPembaruan";
+import { SpanduPembaruan, TombolCekPembaruan } from "@/komponen/SpanduPembaruan";
 import { SpanduPwaDesktop } from "@/komponen/SpanduPwaDesktop";
 import { PintasanUnduhApp, TautanUnduhApp } from "@/komponen/TautanUnduhApp";
 import { Tombol } from "@/komponen/Tombol";
@@ -490,7 +490,7 @@ export default function Masuk() {
                             <ShieldCheck className="size-3.5 text-green-600" />
                             <span>Koneksi aman e-Rapor &bull; Platform Ujian Resmi</span>
                         </div>
-                        <div className="flex items-center justify-center gap-1.5">
+                        <div className="flex flex-wrap items-center justify-center gap-1.5">
                             <button
                                 type="button"
                                 onClick={tanganiKlikRahasiaAdmin}
@@ -513,6 +513,7 @@ export default function Masuk() {
                                       : 'Web PWA'}
                             </span>
                         </div>
+                        <TombolCekPembaruan />
                         <p>
                             Yayasan Pendidikan Islam Al Akhyar &bull;{" "}
                             <span className="font-semibold text-primary">

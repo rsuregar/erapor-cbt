@@ -2,13 +2,28 @@ import { Progres } from '@/komponen/Progres'
 import { Tombol } from '@/komponen/Tombol'
 import { adaNative, bisaPasangPembaruan, bukaTautanLuar, pasangPembaruan } from '@/lib/native'
 import { terapkanPembaruan, usePembaruanPwa } from '@/lib/pembaruanPwa'
-import { usePembaruan } from '@/lib/usePembaruan'
-import { Download, RotateCw, X } from 'lucide-react'
+import { periksaPembaruanSekarang, usePembaruan, type HasilCekPembaruan } from '@/lib/usePembaruan'
+import { useOnline } from '@/lib/useOnline'
+import { Download, RefreshCw, RotateCw, X } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 
 /** Versi yang ditutup pengguna; bertahan antar halaman selama app terbuka. */
 const ditutup = new Set<string>()
 const KUNCI_PWA = 'pwa'
+const pendengarSpanduk = new Set<() => void>()
+
+function bukaUlangSpanduk(kunci: string) {
+    ditutup.delete(kunci)
+    for (const fn of pendengarSpanduk) fn()
+}
+
+function gulirKeSpanduk() {
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            document.getElementById('spanduk-pembaruan')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        })
+    })
+}
 
 /** Status pasang di dalam app (desktop & Android): null = belum mulai. */
 type StatusPasang = { tahap: 'unduh'; diterima: number; total: number | null } | { tahap: 'memasang' } | null
@@ -27,6 +42,14 @@ export function SpanduPembaruan() {
     const pwa = usePembaruanPwa()
     const [, segarkan] = useState(0)
     const [galat, setGalat] = useState(false)
+
+    useEffect(() => {
+        const saatBerubah = () => segarkan((n) => n + 1)
+        pendengarSpanduk.add(saatBerubah)
+        return () => {
+            pendengarSpanduk.delete(saatBerubah)
+        }
+    }, [])
     const [memasang, setMemasang] = useState(false)
     const [bisaPasang, setBisaPasang] = useState(false)
     const [pasang, setPasang] = useState<StatusPasang>(null)
@@ -153,7 +176,7 @@ export function SpanduPembaruan() {
 
 function Kerangka({ onTutup, children }: { onTutup?: () => void; children: ReactNode }) {
     return (
-        <div role="status" className="flex items-start gap-2.5 rounded-md bg-sky-100 px-3.5 py-3 text-sm text-sky-900">
+        <div id="spanduk-pembaruan" role="status" className="flex items-start gap-2.5 rounded-md bg-sky-100 px-3.5 py-3 text-sm text-sky-900">
             <Download className="mt-0.5 size-4 shrink-0" />
             <div className="min-w-0 flex-1 space-y-2">{children}</div>
             {onTutup && (
@@ -165,6 +188,92 @@ function Kerangka({ onTutup, children }: { onTutup?: () => void; children: React
                 >
                     <X className="size-4" />
                 </button>
+            )}
+        </div>
+    )
+}
+
+type StatusCekManual =
+    | { tahap: 'diam' }
+    | { tahap: 'memeriksa' }
+    | { tahap: 'hasil'; data: HasilCekPembaruan }
+    | { tahap: 'galat'; pesan: string }
+
+/**
+ * Tombol cek pembaruan manual (diletakkan di footer Masuk/Beranda, bukan di layar ujian).
+ * Mem-bypass cache 1 jam saat ditekan sehingga rilis baru bisa langsung dilihat dan dipasang.
+ */
+export function TombolCekPembaruan() {
+    const online = useOnline()
+    const [status, setStatus] = useState<StatusCekManual>({ tahap: 'diam' })
+    const sedangMemeriksa = status.tahap === 'memeriksa'
+
+    const tanganiCek = async () => {
+        if (!online) {
+            setStatus({ tahap: 'galat', pesan: 'Sedang offline. Hubungkan ke internet untuk cek pembaruan.' })
+            return
+        }
+        setStatus({ tahap: 'memeriksa' })
+        try {
+            const hasil = await periksaPembaruanSekarang()
+            if (hasil.status === 'tersedia-native') {
+                bukaUlangSpanduk(hasil.info.versi)
+                gulirKeSpanduk()
+            } else if (hasil.status === 'tersedia-pwa') {
+                bukaUlangSpanduk(KUNCI_PWA)
+                gulirKeSpanduk()
+            }
+            setStatus({ tahap: 'hasil', data: hasil })
+        } catch (err) {
+            setStatus({
+                tahap: 'galat',
+                pesan: err instanceof Error ? err.message : 'Gagal memeriksa pembaruan.',
+            })
+        }
+    }
+
+    return (
+        <div className="flex flex-col items-center gap-1">
+            <button
+                type="button"
+                onClick={() => void tanganiCek()}
+                disabled={sedangMemeriksa}
+                className="inline-flex items-center gap-1.5 rounded px-2 py-0.5 text-xs font-medium text-slate-600 transition hover:bg-slate-200/70 hover:text-slate-800 disabled:cursor-wait disabled:opacity-60 cursor-pointer"
+            >
+                <RefreshCw className={`size-3 ${sedangMemeriksa ? 'animate-spin' : ''}`} />
+                <span>{sedangMemeriksa ? 'Memeriksa pembaruan…' : 'Cek pembaruan'}</span>
+            </button>
+            {status.tahap === 'hasil' && status.data.status === 'terbaru' && (
+                <p className="text-[11px] text-emerald-700" role="status">
+                    Sudah versi terbaru (v{__VERSI_APP__}).
+                </p>
+            )}
+            {status.tahap === 'hasil' && status.data.status === 'tersedia-native' && (
+                <p className="text-[11px] font-medium text-sky-700" role="status">
+                    Versi {status.data.info.versi} tersedia —{' '}
+                    <button type="button" onClick={gulirKeSpanduk} className="underline hover:text-sky-900 cursor-pointer">
+                        lihat di atas
+                    </button>
+                    .
+                </p>
+            )}
+            {status.tahap === 'hasil' && status.data.status === 'tersedia-pwa' && (
+                <p className="text-[11px] font-medium text-sky-700" role="status">
+                    Pembaruan siap —{' '}
+                    <button
+                        type="button"
+                        onClick={() => void terapkanPembaruan()}
+                        className="underline hover:text-sky-900 cursor-pointer"
+                    >
+                        terapkan sekarang
+                    </button>
+                    .
+                </p>
+            )}
+            {status.tahap === 'galat' && (
+                <p className="text-[11px] text-red-600" role="status">
+                    {status.pesan}
+                </p>
             )}
         </div>
     )
