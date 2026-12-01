@@ -129,7 +129,8 @@ export function deteksiLayarDibagi(params: ParamLayarDibagi): boolean {
     const batasTinggi = params.standalone ? 0.85 : 0.78
     const cocokOrientasi = (lebarLayar: number, tinggiLayar: number): boolean => {
         if (lebarEfektif / lebarLayar < AMBANG_LEBAR_PENUH) return false
-        if (pendek >= 600 && !params.fokusIsian && innerHeight > 0 && innerHeight / tinggiLayar < batasTinggi) {
+        // Tablet 8" (~533 dp) ke atas memakai batas 500 dp; HP (< 500 dp) dikecualikan agar keyboard virtual aman.
+        if (pendek >= 500 && !params.fokusIsian && innerHeight > 0 && innerHeight / tinggiLayar < batasTinggi) {
             return false
         }
         return true
@@ -167,5 +168,5 @@ export function layarDibagi(): boolean {
 
 /** HP (bukan tablet) dalam posisi miring: soal jadi sempit. */
 export function hpMiring(): boolean {
-    return jenisPerangkat() !== 'desktop' && Math.min(screen.width, screen.height) < 600 && apakahLanskap()
+    return jenisPerangkat() !== 'desktop' && Math.min(screen.width, screen.height) < 500 && apakahLanskap()
 }

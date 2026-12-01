@@ -20,7 +20,7 @@ import {
     TOLERANSI_LAYAR_DIBAGI_MS,
     TOLERANSI_PERGI_MS,
 } from '@/lib/deteksiKepergian'
-import { adaNative, apakahLayarMatiNative, dengarStatusLayarNative, isTauri } from '@/lib/native'
+import { adaNative, apakahLayarMatiNative, dengarFokusJendelaNative, dengarStatusLayarNative, isTauri } from '@/lib/native'
 import { jenisPerangkat, layarDibagi, type JenisPerangkat } from '@/lib/perangkat'
 import { App } from '@capacitor/app'
 import { penyimpanan } from '@/lib/ujian'
@@ -68,12 +68,16 @@ export type PengawasKepergianOpsi = {
     konfirmasiBlurMs?: number
     intervalCekFokusMs?: number
     ambangJedaFrameMs?: number
+    butuhHasFocusFalseSaatBlur?: boolean
     onJedaFrame?: (jedaMs: number) => void
     onCatat: (jenis: JenisPelanggaran, mulaiMs: number | undefined, durasiMs: number) => void
     bacaPlatform?: () => 'android' | 'ios' | 'pwa'
+    dengarFokusNative?: (cb: (fokus: boolean) => void) => Promise<{ remove: () => Promise<void> } | null>
     imporJendelaTauri?: () => Promise<{
         isFocused: () => Promise<boolean>
         onFocusChanged: (cb: (e: { payload: boolean }) => void) => Promise<() => void>
+        isFullscreen?: () => Promise<boolean>
+        onResized?: (cb: () => void) => Promise<() => void>
     }>
 }
 
@@ -85,10 +89,14 @@ export function pasangPengawasKepergian(opsi: PengawasKepergianOpsi): () => void
     let pernahLayarMati = false
     let pernahTersembunyi = false
     let jendelaBlurAktif = false
+    let fokusNative = true
     let fokusTauri = true
     let riwayatSingkat: number[] = []
     let terakhirKembaliDinding = -Infinity
     let timerKonfirmasiBlur: ReturnType<typeof setTimeout> | undefined
+    let timerKonfirmasiFokusNative: ReturnType<typeof setTimeout> | undefined
+    let timerKeluarLpTauri: ReturnType<typeof setTimeout> | undefined
+    let dilepas = false
     const bacaPlatform = opsi.bacaPlatform ?? platform
 
     const batalKonfirmasiBlur = () => {
@@ -98,8 +106,25 @@ export function pasangPengawasKepergian(opsi: PengawasKepergianOpsi): () => void
         }
     }
 
+    const batalKonfirmasiFokusNative = () => {
+        if (timerKonfirmasiFokusNative) {
+            clearTimeout(timerKonfirmasiFokusNative)
+            timerKonfirmasiFokusNative = undefined
+        }
+    }
+
+    const batalKeluarLpTauri = () => {
+        if (timerKeluarLpTauri) {
+            clearTimeout(timerKeluarLpTauri)
+            timerKeluarLpTauri = undefined
+        }
+    }
+
     const pergi = (awal?: { mono: number; dinding: number; mulai: number | undefined }) => {
+        if (dilepas) return
         batalKonfirmasiBlur()
+        batalKonfirmasiFokusNative()
+        batalKeluarLpTauri()
         if (document.visibilityState === 'hidden') pernahTersembunyi = true
         if (sejakMono !== null) return
         opsi.onPergi?.()
@@ -109,7 +134,7 @@ export function pasangPengawasKepergian(opsi: PengawasKepergianOpsi): () => void
         mulaiMs = awal ? awal.mulai : opsi.msSejakMulai()
         if (opsi.pakaiNative) {
             void apakahLayarMatiNative(false).then((mati) => {
-                if (mati && sejakMono !== null) pernahLayarMati = true
+                if (!dilepas && mati && sejakMono !== null) pernahLayarMati = true
             })
         }
     }
@@ -126,7 +151,10 @@ export function pasangPengawasKepergian(opsi: PengawasKepergianOpsi): () => void
         timerKonfirmasiBlur = setTimeout(() => {
             timerKonfirmasiBlur = undefined
             if (sumber === 'event') {
-                if (!jendelaBlurAktif) return
+                if (!jendelaBlurAktif || (opsi.butuhHasFocusFalseSaatBlur && document.hasFocus())) {
+                    if (opsi.butuhHasFocusFalseSaatBlur && document.hasFocus()) jendelaBlurAktif = false
+                    return
+                }
             } else if (document.visibilityState === 'visible' && document.hasFocus()) {
                 return
             }
@@ -135,9 +163,12 @@ export function pasangPengawasKepergian(opsi: PengawasKepergianOpsi): () => void
     }
 
     const kembali = () => {
+        if (dilepas) return
         batalKonfirmasiBlur()
+        batalKonfirmasiFokusNative()
         if (sejakMono === null || document.visibilityState !== 'visible') return
         if (opsi.pantauBlur && (jendelaBlurAktif || !document.hasFocus())) return
+        if (opsi.pakaiNative && !fokusNative) return
         if (opsi.pakaiTauri && !fokusTauri) return
         terakhirKembaliDinding = Date.now()
         opsi.onKembali?.()
@@ -153,6 +184,7 @@ export function pasangPengawasKepergian(opsi: PengawasKepergianOpsi): () => void
         pernahTersembunyi = false
 
         const catatDenganStatus = (mati: boolean) => {
+            if (dilepas) return
             const durasiMs = Math.round(Math.max(selisihMonotonikMs, selisihDindingMs))
             const pakaiHeuristikJam = bolehDeteksiLayarMatiDariJam(opsi.jenisPerangkat)
             const minPergiMs = tersembunyiSaatPergi ? MIN_INTIP_TERSEMBUNYI_MS : MIN_PERGI_MS
@@ -225,7 +257,27 @@ export function pasangPengawasKepergian(opsi: PengawasKepergianOpsi): () => void
               if (!interaktif) pernahLayarMati = true
           })
         : null
+    const fokusJendelaNative = opsi.pakaiNative
+        ? (opsi.dengarFokusNative ?? dengarFokusJendelaNative)((fokus) => {
+              if (dilepas) return
+              fokusNative = fokus
+              if (!fokus) {
+                  if (sejakMono !== null || timerKonfirmasiFokusNative) return
+                  const awal = { mono: performance.now(), dinding: Date.now(), mulai: opsi.msSejakMulai() }
+                  timerKonfirmasiFokusNative = setTimeout(() => {
+                      timerKonfirmasiFokusNative = undefined
+                      if (!dilepas && !fokusNative && sejakMono === null) {
+                          pergi(awal)
+                      }
+                  }, KONFIRMASI_BLUR_IOS_MS)
+              } else {
+                  batalKonfirmasiFokusNative()
+                  kembali()
+              }
+          })
+        : null
     let lepasFokusTauri: (() => void) | null = null
+    let lepasResizeTauri: (() => void) | null = null
     let batalTauri = false
     if (opsi.pakaiTauri) {
         const ambilJendela =
@@ -233,14 +285,66 @@ export function pasangPengawasKepergian(opsi: PengawasKepergianOpsi): () => void
         void ambilJendela()
             .then(async (jendela) => {
                 if (batalTauri) return
+                const cekFullscreenTauri = async () => {
+                    if (batalTauri || typeof jendela.isFullscreen !== 'function') return
+                    const penuh = await jendela.isFullscreen().catch(() => true)
+                    if (penuh) {
+                        batalKeluarLpTauri()
+                        return
+                    }
+                    if (
+                        timerKeluarLpTauri ||
+                        batalTauri ||
+                        document.visibilityState !== 'visible' ||
+                        !fokusTauri ||
+                        sejakMono !== null
+                    ) {
+                        return
+                    }
+                    const mulaiKeluar = opsi.msSejakMulai()
+                    timerKeluarLpTauri = setTimeout(() => {
+                        timerKeluarLpTauri = undefined
+                        if (batalTauri || typeof jendela.isFullscreen !== 'function') return
+                        void jendela
+                            .isFullscreen()
+                            .catch(() => true)
+                            .then((masihPenuh) => {
+                                if (
+                                    !masihPenuh &&
+                                    !batalTauri &&
+                                    document.visibilityState === 'visible' &&
+                                    fokusTauri &&
+                                    sejakMono === null
+                                ) {
+                                    opsi.onCatat('keluar_layar_penuh', mulaiKeluar, TOLERANSI_LAYAR_DIBAGI_MS)
+                                }
+                            })
+                    }, TOLERANSI_LAYAR_DIBAGI_MS)
+                }
+
                 fokusTauri = await jendela.isFocused().catch(() => true)
                 const lepas = await jendela.onFocusChanged(({ payload: fokus }) => {
                     fokusTauri = fokus
-                    if (fokus) kembali()
-                    else pergi()
+                    if (fokus) {
+                        kembali()
+                        void cekFullscreenTauri()
+                    } else {
+                        pergi()
+                    }
                 })
-                if (batalTauri) lepas()
-                else lepasFokusTauri = lepas
+                if (batalTauri) {
+                    lepas()
+                    return
+                }
+                lepasFokusTauri = lepas
+                if (typeof jendela.onResized === 'function') {
+                    const lepasR = await jendela.onResized(() => {
+                        void cekFullscreenTauri()
+                    })
+                    if (batalTauri) lepasR()
+                    else lepasResizeTauri = lepasR
+                }
+                void cekFullscreenTauri()
             })
             .catch(() => undefined)
     }
@@ -260,8 +364,11 @@ export function pasangPengawasKepergian(opsi: PengawasKepergianOpsi): () => void
                 if (document.visibilityState !== 'visible') return
                 if (!document.hasFocus()) {
                     if (sejakMono === null) mulaiBlurTerverifikasi('watchdog')
-                } else if (!jendelaBlurAktif && sejakMono !== null) {
-                    kembali()
+                } else {
+                    if (opsi.butuhHasFocusFalseSaatBlur) jendelaBlurAktif = false
+                    if (!jendelaBlurAktif && sejakMono !== null) {
+                        kembali()
+                    }
                 }
             }, opsi.intervalCekFokusMs)
         }
@@ -331,6 +438,7 @@ export function pasangPengawasKepergian(opsi: PengawasKepergianOpsi): () => void
     window.addEventListener('pagehide', saatPagehide)
 
     return () => {
+        dilepas = true
         batalTauri = true
         batalRaf = true
         if (timerCekFrame) clearTimeout(timerCekFrame)
@@ -338,11 +446,15 @@ export function pasangPengawasKepergian(opsi: PengawasKepergianOpsi): () => void
             cancelAnimationFrame(idRaf)
         }
         batalKonfirmasiBlur()
+        batalKonfirmasiFokusNative()
+        batalKeluarLpTauri()
         if (timerCekFokus) clearInterval(timerCekFokus)
         lepasFokusTauri?.()
+        lepasResizeTauri?.()
         document.removeEventListener('visibilitychange', visibilitas)
         void statusApp?.then((h) => h.remove())
         void statusLayar?.then((h) => h?.remove())
+        void fokusJendelaNative?.then((h) => h?.remove())
         if (opsi.pantauBlur) {
             window.removeEventListener('blur', saatBlur)
             window.removeEventListener('focus', saatFocus)
@@ -644,7 +756,7 @@ export function usePelanggaran(opsi: {
         const pantauBlur = harusPantauBlurWindow({ adaNative: pakaiNative, isTauri: pakaiTauri, jenisPerangkat: perangkat })
         const konfirmasiBlurMs = pantauBlur && harusKonfirmasiBlur(perangkat) ? KONFIRMASI_BLUR_IOS_MS : 0
         const intervalCekFokusMs = pantauBlur && harusKonfirmasiBlur(perangkat) ? INTERVAL_CEK_FOKUS_IOS_MS : 0
-        const ambangJedaFrameMs = pantauBlur && harusKonfirmasiBlur(perangkat) ? AMBANG_JEDA_FRAME_IOS_MS : 0
+        const ambangJedaFrameMs = pantauBlur && perangkat === 'ios' ? AMBANG_JEDA_FRAME_IOS_MS : 0
 
         const lepas = pasangPengawasKepergian({
             pakaiNative,
@@ -654,6 +766,7 @@ export function usePelanggaran(opsi: {
             konfirmasiBlurMs,
             intervalCekFokusMs,
             ambangJedaFrameMs,
+            butuhHasFocusFalseSaatBlur: perangkat === 'android',
             msSejakMulai: () => ref.current.msSejakMulai(),
             onPergi: () => {
                 sedangPergiRef.current = true

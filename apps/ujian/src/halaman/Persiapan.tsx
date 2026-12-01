@@ -9,8 +9,8 @@ import { SpanduOffline } from '@/komponen/SpanduOffline'
 import { Tombol } from '@/komponen/Tombol'
 import { api, platform } from '@/lib/api'
 import { ukuranBerkas } from '@/lib/format'
-import { kunciLayar, lepasKunciLayar, statusKunciLayar } from '@/lib/native'
-import { masukLayarPenuh, wajibLayarPenuh } from '@/lib/perangkat'
+import { isNative, kunciLayar, lepasKunciLayar, statusKunciLayar } from '@/lib/native'
+import { jenisPerangkat, masukLayarPenuh, wajibLayarPenuh } from '@/lib/perangkat'
 import { BATAS_AKURASI_M, kodeGalatLokasi, petunjukIzin, tanpaWaktu } from '@/lib/lokasi'
 import { sesi } from '@/lib/sesi'
 import { durasiLengkap, hariTanggal, jamMenit } from '@/lib/tanggal'
@@ -406,6 +406,12 @@ export default function Persiapan({ ujianId }: { ujianId: number }) {
                                         />
                                     </div>
                                     {!siap && <p className="text-xs text-slate-500">Kotak token aktif setelah paket soal selesai diunduh.</p>}
+
+                                    {!isNative() && jenisPerangkat() === 'ios' && u.level_keamanan !== 'dasar' && (
+                                        <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-left text-xs text-sky-900">
+                                            <b>Khusus iPad / iPhone:</b> Nyalakan <b>Akses Terpandu</b> (klik tombol samping/Home 3× → Mulai) bersama pengawas sebelum token diisi. Tanda aktif: bilah garis bawah hilang dan menu <b>•••</b> di atas redup.
+                                        </p>
+                                    )}
 
                                     {galatMulai && (
                                         <div role="alert" className="space-y-2.5 rounded-lg border border-coral-200 bg-coral-50 px-3.5 py-2.5 text-left text-sm font-semibold text-coral-700">

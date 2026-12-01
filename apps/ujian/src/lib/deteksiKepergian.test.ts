@@ -11,9 +11,9 @@ import {
 } from './deteksiKepergian'
 
 describe('deteksiKepergian', () => {
-    it('mengaktifkan pantauan window.blur pada desktop non-native dan iOS/iPadOS PWA, namun menonaktifkannya di Android & Tauri', () => {
+    it('mengaktifkan pantauan window.blur pada semua platform non-native non-Tauri (desktop, iOS, dan Android PWA)', () => {
         expect(harusPantauBlurWindow({ adaNative: true, jenisPerangkat: 'android' })).toBe(false)
-        expect(harusPantauBlurWindow({ adaNative: false, jenisPerangkat: 'android' })).toBe(false)
+        expect(harusPantauBlurWindow({ adaNative: false, jenisPerangkat: 'android' })).toBe(true)
         expect(harusPantauBlurWindow({ adaNative: false, jenisPerangkat: 'ios' })).toBe(true)
         expect(harusPantauBlurWindow({ adaNative: true, jenisPerangkat: 'ios' })).toBe(false)
         expect(harusPantauBlurWindow({ adaNative: false, isTauri: true, jenisPerangkat: 'desktop' })).toBe(false)
@@ -21,9 +21,9 @@ describe('deteksiKepergian', () => {
         expect(harusPantauBlurWindow({ adaNative: false, jenisPerangkat: 'desktop' })).toBe(true)
     })
 
-    it('memerlukan konfirmasi blur singkat hanya di iOS/iPadOS dan memantau layar dibagi untuk HP/tablet non-Tauri', () => {
+    it('memerlukan konfirmasi blur singkat di iOS/iPadOS dan Android PWA, serta memantau layar dibagi untuk HP/tablet non-Tauri', () => {
         expect(harusKonfirmasiBlur('ios')).toBe(true)
-        expect(harusKonfirmasiBlur('android')).toBe(false)
+        expect(harusKonfirmasiBlur('android')).toBe(true)
         expect(harusKonfirmasiBlur('desktop')).toBe(false)
 
         expect(harusPantauLayarDibagi({ isTauri: false, jenisPerangkat: 'ios' })).toBe(true)
@@ -58,7 +58,7 @@ describe('deteksiKepergian', () => {
         ).toEqual({ jenis: 'layar_mati', durasiMs: 4200 })
     })
 
-    it('mengklasifikasikan perangkat sleep/suspend di desktop sebagai layar_mati, namun tidak salah melabeli pembekuan WebKit iOS PWA sebagai layar_mati', () => {
+    it('mengklasifikasikan perangkat sleep/suspend di desktop sebagai layar_mati, namun tidak salah melabeli pembekuan WebKit iOS atau tab Android sebagai layar_mati', () => {
         expect(
             klasifikasiKepergian({
                 platform: 'pwa',
@@ -78,6 +78,26 @@ describe('deteksiKepergian', () => {
                 selisihMonotonikMs: 150,
             }),
         ).toEqual({ jenis: 'pindah_tab', durasiMs: 8000 })
+
+        expect(
+            klasifikasiKepergian({
+                platform: 'pwa',
+                jenisPerangkat: 'android',
+                layarMatiNative: false,
+                selisihDindingMs: 8000,
+                selisihMonotonikMs: 150,
+            }),
+        ).toEqual({ jenis: 'pindah_tab', durasiMs: 8000 })
+
+        expect(
+            klasifikasiKepergian({
+                platform: 'android',
+                jenisPerangkat: 'android',
+                layarMatiNative: false,
+                selisihDindingMs: 8000,
+                selisihMonotonikMs: 150,
+            }),
+        ).toEqual({ jenis: 'latar_belakang', durasiMs: 8000 })
     })
 
     it('mentoleransi kepergian singkat 1–4.9 detik (mis. notifikasi / salah klik), kecuali paksaCatatSingkat', () => {
