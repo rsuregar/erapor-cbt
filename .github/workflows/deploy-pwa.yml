@@ -47,6 +47,9 @@ jobs:
     name: Build & Deploy PWA
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment || (startsWith(github.ref, 'refs/tags/release-prod') && 'production' || 'staging') }}
+    env:
+      # `secrets` tidak boleh dipakai langsung di `if:` step; lewat env job.
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -140,7 +143,7 @@ jobs:
           strip_components: 3
 
       - name: Deploy to Cloudflare
-        if: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' }}
         uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
