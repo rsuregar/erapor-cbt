@@ -29,6 +29,7 @@ interface UjianNativePlugin {
     statusLayar(opsi?: { reset?: boolean }): Promise<{ interaktif: boolean; layarMati: boolean }>
     addListener(event: 'progresPembaruan', cb: (p: ProgresPembaruan) => void): Promise<PluginListenerHandle>
     addListener(event: 'statusLayar', cb: (s: { interaktif: boolean; aksi: string }) => void): Promise<PluginListenerHandle>
+    addListener(event: 'fokusJendela', cb: (s: { fokus: boolean }) => void): Promise<PluginListenerHandle>
 }
 
 const UjianNative = registerPlugin<UjianNativePlugin>('UjianNative')
@@ -342,6 +343,12 @@ export async function dengarStatusLayarNative(cb: (interaktif: boolean) => void)
     return UjianNative.addListener('statusLayar', (s) => cb(Boolean(s.interaktif))).catch(() => null)
 }
 
+/** Dengarkan perubahan fokus jendela Activity Android native (onWindowFocusChanged / onPause). */
+export async function dengarFokusJendelaNative(cb: (fokus: boolean) => void): Promise<PluginListenerHandle | null> {
+    if (!adaNative()) return null
+    return UjianNative.addListener('fokusJendela', (s) => cb(Boolean(s.fokus))).catch(() => null)
+}
+
 export async function jumlahMonitor(): Promise<number> {
     if (isTauri()) {
         const { invoke } = await import('@tauri-apps/api/core')
@@ -368,9 +375,10 @@ async function keluarSementaraKiosTauri(opsi: {
     const jendela = getCurrentWindow()
     const pulihkan = () => {
         if (!opsi.pulihkanKiosk) return
-        void invoke('atur_kios_macos', { aktif: true }).catch(() => undefined)
-        void jendela.setFullscreen(true)
-        void jendela.setAlwaysOnTop(true)
+        void invoke('atur_kios_macos', { aktif: true })
+            .catch(() => undefined)
+            .then(() => jendela.setFullscreen(true).catch(() => undefined))
+            .then(() => jendela.setAlwaysOnTop(true).catch(() => undefined))
     }
 
     let pernahKeluarFokus = false

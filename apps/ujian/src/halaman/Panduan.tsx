@@ -100,8 +100,8 @@ const KUNCI: Record<UntukPanduan, { judulEn: string; judulId: string; pengantarE
     ios: {
         judulEn: 'Guided Access',
         judulId: 'Akses Terpandu',
-        pengantarEn: 'Locks your iPhone/iPad inside the exam app. The exit passcode is entered by the proctor so students cannot leave on their own.',
-        pengantarId: 'Mengunci iPhone/iPad di aplikasi ujian. Kode keluarnya diketik pengawas, jadi murid tidak bisa keluar sendiri.',
+        pengantarEn: 'Installing the Home Screen icon alone does NOT lock an iPhone/iPad. Guided Access must be turned on for each exam so swipe Home, multitasking (•••), AssistiveTouch, and Cmd+Tab are blocked.',
+        pengantarId: 'Memasang ikon ke Layar Utama saja BELUM mengunci iPhone/iPad. Akses Terpandu wajib dinyalakan tiap ujian agar geser Home, menu •••, AssistiveTouch, dan Cmd+Tab terkunci.',
         langkah: [
             {
                 en: <>Go to <b>Settings → Accessibility → Guided Access</b> and turn it on. Under <b>Passcode Settings</b>, the proctor sets the passcode.</>,

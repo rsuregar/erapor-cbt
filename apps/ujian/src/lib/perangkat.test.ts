@@ -148,4 +148,32 @@ describe('wajibLayarPenuh & layarDibagi', () => {
             }),
         ).toBe(false)
     })
+
+    it('mendeteksi split screen atas/bawah di tablet Android 8 inci (~533 dp) tanpa false positive saat layar penuh', () => {
+        const tabletSamsung = {
+            jenisPerangkat: 'android' as const,
+            screenWidth: 534,
+            screenHeight: 894,
+            standalone: true,
+            fokusIsian: false,
+        }
+
+        expect(
+            deteksiLayarDibagi({
+                ...tabletSamsung,
+                innerWidth: 534,
+                innerHeight: 894,
+                orientationType: 'portrait-primary',
+            }),
+        ).toBe(false)
+
+        expect(
+            deteksiLayarDibagi({
+                ...tabletSamsung,
+                innerWidth: 534,
+                innerHeight: 440,
+                orientationType: 'portrait-primary',
+            }),
+        ).toBe(true)
+    })
 })

@@ -111,7 +111,11 @@ export function periksa(level: UjianRingkas['level_keamanan'], t: KeadaanTambaha
                 judul: 'Kunci layar',
                 hasil: 'info',
                 aksi: 'panduan',
-                keterangan: `${jenis === 'ios' ? 'Akses Terpandu' : 'Sematkan Aplikasi'} dinyalakan bersama pengawas sebelum token diberikan.`,
+                keterangan: `${
+                    jenis === 'ios'
+                        ? 'Akses Terpandu dinyalakan bersama pengawas (klik 3× tombol samping/Home → Mulai) sebelum token diberikan — memasang ikon saja belum mengunci iPad/iPhone.'
+                        : 'Sematkan Aplikasi dinyalakan bersama pengawas sebelum token diberikan.'
+                }`,
             })
         }
     } else if (level === 'lockdown' && !asli) {

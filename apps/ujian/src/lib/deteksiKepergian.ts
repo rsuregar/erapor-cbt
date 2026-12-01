@@ -2,20 +2,19 @@ import type { JenisPerangkat } from '@/lib/perangkat'
 import type { JenisPelanggaran } from '@erapor-cbt/exam-core'
 
 /**
- * `window.blur` di Android (khususnya WebView/Chrome tablet saat unmount input atau
- * tutup keyboard virtual saat pindah soal) sering menembak meski halaman tetap `visible`.
+ * Di Android native, fokus jendela dipantau lewat event OS (`Activity.onWindowFocusChanged`)
+ * sehingga tidak memicu false positive saat keyboard virtual ditutup.
  * Di Tauri Exam Browser, pemantauan fokus memakai event fokus jendela OS (`onFocusChanged`)
  * alih-alih DOM `window.blur` agar popup/dialog internal WebView2 tidak memicu false positive.
- * Di iOS/iPadOS PWA, Slide Over, Floating Menu (`...`), Control Center, dan jendela mengambang
- * menjaga `visibilityState === 'visible'` — satu-satunya sinyal adalah `window.blur` / `hasFocus()`,
- * sehingga iOS PWA ikut dipantau dengan konfirmasi singkat (`KONFIRMASI_BLUR_IOS_MS`).
+ * Di PWA (desktop, iOS/iPadOS, dan Android browser), `window.blur` + `hasFocus()` ikut dipantau;
+ * iOS & Android memakai konfirmasi singkat (`KONFIRMASI_BLUR_IOS_MS`) agar glitch input/keyboard diabaikan.
  */
 export function harusPantauBlurWindow(params: {
     adaNative: boolean
     isTauri?: boolean
     jenisPerangkat: JenisPerangkat
 }): boolean {
-    return !params.adaNative && !params.isTauri && (params.jenisPerangkat === 'desktop' || params.jenisPerangkat === 'ios')
+    return !params.adaNative && !params.isTauri
 }
 
 export const KONFIRMASI_BLUR_IOS_MS = 250
@@ -25,7 +24,7 @@ export const AMBANG_JEDA_FRAME_IOS_MS = 1500
 export const DEBOUNCE_LAYAR_DIBAGI_MS = 300
 
 export function harusKonfirmasiBlur(jenisPerangkat: JenisPerangkat): boolean {
-    return jenisPerangkat === 'ios'
+    return jenisPerangkat === 'ios' || jenisPerangkat === 'android'
 }
 
 export function harusPantauLayarDibagi(params: {
@@ -71,11 +70,12 @@ export const JENDELA_INTIP_CEPAT_MS = 120_000
 export const BATAS_INTIP_CEPAT = 3
 
 /**
- * Di iOS/iPadOS WebKit PWA, proses dibekukan saat App Switcher / latar belakang meski layar tetap menyala,
- * sehingga selisih jam dinding vs monotonik tidak dapat dipakai untuk menebak `layar_mati`.
+ * Di iOS/iPadOS WebKit PWA dan Android (browser yang membekukan tab latar maupun APK yang sudah
+ * memantau ACTION_SCREEN_OFF / PowerManager), selisih jam dinding vs monotonik tidak dapat
+ * dipakai untuk menebak `layar_mati` agar pindah tab tidak salah masuk ke `TIDAK_DIHITUNG`.
  */
 export function bolehDeteksiLayarMatiDariJam(jenisPerangkat?: JenisPerangkat): boolean {
-    return jenisPerangkat !== 'ios'
+    return jenisPerangkat !== 'ios' && jenisPerangkat !== 'android'
 }
 
 /**

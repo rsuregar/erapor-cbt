@@ -150,12 +150,16 @@ pub(crate) fn siapkan_pemasangan_pembaruan(app_handle: &tauri::AppHandle) {
 
 pub(crate) fn pulihkan_setelah_pembaruan_gagal(app_handle: &tauri::AppHandle) {
     KELUAR_DIIZINKAN.store(false, Ordering::SeqCst);
+    kios_windows::atur_aktif(true);
+    kios_macos::atur_kios_sinkron(app_handle, true);
     if let Some(jendela) = app_handle.get_webview_window("main") {
         let _ = jendela.set_fullscreen(true);
         let _ = jendela.set_always_on_top(true);
+        if jendela.is_fullscreen().unwrap_or(false) {
+            PERNAH_FULLSCREEN.store(true, Ordering::SeqCst);
+            kios_windows::atur_ukuran_terkunci(true);
+        }
     }
-    kios_windows::atur_aktif(true);
-    kios_macos::atur_kios_sinkron(app_handle, true);
 }
 
 #[tauri::command]
@@ -176,6 +180,14 @@ async fn atur_kios_macos(app: tauri::AppHandle, aktif: bool) -> Result<(), Strin
     }
     kios_windows::atur_aktif(aktif);
     kios_macos::atur_kios_sinkron(&app, aktif);
+    if aktif {
+        if let Some(jendela) = app.get_webview_window("main") {
+            if jendela.is_fullscreen().unwrap_or(false) {
+                PERNAH_FULLSCREEN.store(true, Ordering::SeqCst);
+                kios_windows::atur_ukuran_terkunci(true);
+            }
+        }
+    }
     Ok(())
 }
 
@@ -417,6 +429,13 @@ pub fn run() {
             {
                 kios_windows::atur_aktif(true);
                 kios_macos::aktifkan_saat_startup(app.handle());
+                if let Some(jendela) = app.get_webview_window("main") {
+                    kios_windows::pasang_kunci_jendela(&jendela);
+                    if jendela.is_fullscreen().unwrap_or(false) {
+                        PERNAH_FULLSCREEN.store(true, Ordering::SeqCst);
+                        kios_windows::atur_ukuran_terkunci(true);
+                    }
+                }
             }
 
             #[cfg(all(target_os = "macos", not(debug_assertions)))]
@@ -459,20 +478,51 @@ pub fn run() {
             }
             tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(true) => {
                 #[cfg(not(debug_assertions))]
-                if kios_macos::sedang_aktif() {
-                    if window.is_fullscreen().unwrap_or(false) {
-                        PERNAH_FULLSCREEN.store(true, Ordering::SeqCst);
-                        if let Ok(mut guard) = TERAKHIR_PAKSA_FULLSCREEN.lock() {
-                            *guard = None;
+                {
+                    let kios_aktif = {
+                        #[cfg(target_os = "macos")]
+                        {
+                            kios_macos::sedang_aktif()
                         }
-                    } else if PERNAH_FULLSCREEN.load(Ordering::SeqCst) {
-                        let boleh = TERAKHIR_PAKSA_FULLSCREEN
-                            .lock()
-                            .map(|mut g| boleh_paksa_fullscreen_ulang(&mut g, std::time::Instant::now()))
-                            .unwrap_or(true);
-                        if boleh {
-                            let _ = window.set_fullscreen(true);
-                            let _ = window.set_always_on_top(true);
+                        #[cfg(target_os = "windows")]
+                        {
+                            kios_windows::sedang_aktif()
+                        }
+                        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+                        {
+                            false
+                        }
+                    };
+                    if kios_aktif {
+                        if window.is_fullscreen().unwrap_or(false) {
+                            PERNAH_FULLSCREEN.store(true, Ordering::SeqCst);
+                            kios_windows::atur_ukuran_terkunci(true);
+                            if let Ok(mut guard) = TERAKHIR_PAKSA_FULLSCREEN.lock() {
+                                *guard = None;
+                            }
+                        } else if PERNAH_FULLSCREEN.load(Ordering::SeqCst) {
+                            let boleh = {
+                                #[cfg(target_os = "macos")]
+                                {
+                                    TERAKHIR_PAKSA_FULLSCREEN
+                                        .lock()
+                                        .map(|mut g| {
+                                            boleh_paksa_fullscreen_ulang(
+                                                &mut g,
+                                                std::time::Instant::now(),
+                                            )
+                                        })
+                                        .unwrap_or(true)
+                                }
+                                #[cfg(not(target_os = "macos"))]
+                                {
+                                    true
+                                }
+                            };
+                            if boleh {
+                                let _ = window.set_fullscreen(true);
+                                let _ = window.set_always_on_top(true);
+                            }
                         }
                     }
                 }
@@ -480,7 +530,7 @@ pub fn run() {
             }
             tauri::WindowEvent::Focused(false) => {
                 #[cfg(all(target_os = "windows", not(debug_assertions)))]
-                if kios_macos::sedang_aktif() && PERNAH_FULLSCREEN.load(Ordering::SeqCst) {
+                if kios_windows::sedang_aktif() && PERNAH_FULLSCREEN.load(Ordering::SeqCst) {
                     let _ = window.set_always_on_top(true);
                     if !window.is_fullscreen().unwrap_or(false) {
                         let _ = window.set_fullscreen(true);

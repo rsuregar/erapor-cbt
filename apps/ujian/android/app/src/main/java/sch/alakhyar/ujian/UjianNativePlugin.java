@@ -212,6 +212,13 @@ public class UjianNativePlugin extends Plugin {
 
     // ——— Kunci layar ————————————————————————————————————————————————
 
+    /** Dipanggil dari MainActivity.onWindowFocusChanged / onPause untuk mendeteksi Pop-up View, Recents, & Split Screen. */
+    void kabariFokusJendela(boolean fokus) {
+        JSObject o = new JSObject();
+        o.put("fokus", fokus);
+        notifyListeners("fokusJendela", o);
+    }
+
     @PluginMethod
     public void kunciLayar(PluginCall call) {
         Activity a = aktivitasAman();
@@ -220,6 +227,9 @@ public class UjianNativePlugin extends Plugin {
             return;
         }
         a.runOnUiThread(() -> {
+            if (a instanceof MainActivity) {
+                ((MainActivity) a).terapkanLayarPenuhImmersive();
+            }
             try {
                 a.startLockTask();
                 call.resolve(statusKunci());

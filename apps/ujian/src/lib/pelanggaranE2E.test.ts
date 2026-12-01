@@ -481,6 +481,7 @@ describe('E2E pencegahan false positive pelanggaran & proteksi konten', () => {
             // Kembali fokus -> selesai & pulih
             tauriFocused = true
             focusCb?.({ payload: true })
+            await flushMicrotasks()
             expect(invokeMock).toHaveBeenCalledWith('atur_kios_macos', { aktif: true })
             expect(onKembali).toHaveBeenCalledTimes(1)
         }
@@ -1008,6 +1009,7 @@ describe('E2E pencegahan false positive pelanggaran & proteksi konten', () => {
         // Kembali fokus ke Exam Browser -> baru pulihkan kios
         tauriFocused = true
         focusCb?.({ payload: true })
+        await flushMicrotasks()
         expect(setFullscreenMock).toHaveBeenCalledWith(true)
         expect(setAlwaysOnTopMock).toHaveBeenCalledWith(true)
         expect(invokeMock).toHaveBeenCalledWith('atur_kios_macos', { aktif: true })
@@ -1059,5 +1061,160 @@ describe('E2E pencegahan false positive pelanggaran & proteksi konten', () => {
 
         await aturProteksiKontenNative(false)
         expect(invokeMock).toHaveBeenCalledWith('atur_proteksi_konten_jendela', { aktif: false })
+    })
+
+    it('25. Android native: Samsung Pop-up View / Recents (fokusJendela false saat visibilityState tetap visible) mencatat latar_belakang', async () => {
+        const env = buatLingkunganDom({ visibilityState: 'visible', focused: true })
+        const onCatat = vi.fn()
+        const onFokusBerubah = vi.fn()
+        let onFokusNative: ((fokus: boolean) => void) | undefined
+
+        const lepas = pasangPengawasKepergian({
+            pakaiNative: true,
+            pakaiTauri: false,
+            pantauBlur: false,
+            jenisPerangkat: 'android',
+            msSejakMulai: () => 200_000,
+            onFokusBerubah,
+            onCatat,
+            bacaPlatform: () => 'android',
+            dengarFokusNative: async (cb) => {
+                onFokusNative = cb
+                return { remove: vi.fn().mockResolvedValue(undefined) }
+            },
+        })
+        await flushMicrotasks()
+        expect(onFokusNative).toBeDefined()
+
+        // Flicker singkat < 250ms -> tidak tercatat
+        onFokusNative?.(false)
+        vi.advanceTimersByTime(100)
+        onFokusNative?.(true)
+        vi.advanceTimersByTime(6000)
+        expect(onCatat).not.toHaveBeenCalled()
+
+        // Pop-up View dibuka 6 detik tanpa onStop / visibilityState hidden -> tetap tercatat latar_belakang
+        onFokusNative?.(false)
+        vi.advanceTimersByTime(KONFIRMASI_BLUR_IOS_MS)
+        expect(onFokusBerubah).toHaveBeenLastCalledWith(true)
+
+        vi.advanceTimersByTime(6000)
+        onFokusNative?.(true)
+        await flushMicrotasks()
+        expect(onFokusBerubah).toHaveBeenLastCalledWith(false)
+        expect(onCatat).toHaveBeenCalledTimes(1)
+        expect(onCatat).toHaveBeenCalledWith('latar_belakang', 200_000, 6000 + KONFIRMASI_BLUR_IOS_MS)
+        expect(env.state.visibilityState).toBe('visible')
+        lepas()
+    })
+
+    it('26. Android PWA: blur keyboard virtual (hasFocus true) diabaikan, namun pindah aplikasi (hasFocus false) & tab beku tetap tercatat pindah_tab', () => {
+        const env = buatLingkunganDom({ visibilityState: 'visible', focused: true })
+        const onCatat = vi.fn()
+        let monoNow = 20_000
+        const perfSpy = vi.spyOn(performance, 'now').mockImplementation(() => monoNow)
+
+        const lepas = pasangPengawasKepergian({
+            pakaiNative: false,
+            pakaiTauri: false,
+            pantauBlur: true,
+            jenisPerangkat: 'android',
+            konfirmasiBlurMs: KONFIRMASI_BLUR_IOS_MS,
+            intervalCekFokusMs: 500,
+            butuhHasFocusFalseSaatBlur: true,
+            msSejakMulai: () => 210_000,
+            onCatat,
+            bacaPlatform: () => 'pwa',
+        })
+
+        // Glitch keyboard virtual: window.blur menembak tapi document.hasFocus() tetap true -> 0 pelanggaran
+        env.winMock.dispatchEvent(env.buatEvent('blur'))
+        vi.advanceTimersByTime(6000)
+        expect(onCatat).not.toHaveBeenCalled()
+
+        // Pop-up View / aplikasi lain: blur + hasFocus() false selama 6 dtk -> pindah_tab
+        env.emitBlur()
+        vi.advanceTimersByTime(KONFIRMASI_BLUR_IOS_MS + 6000)
+        monoNow += KONFIRMASI_BLUR_IOS_MS + 6000
+        env.emitFocus()
+        expect(onCatat).toHaveBeenCalledTimes(1)
+        expect(onCatat).toHaveBeenLastCalledWith('pindah_tab', 210_000, 6000 + KONFIRMASI_BLUR_IOS_MS)
+
+        // Pindah tab di browser Android yang membekukan performance.now() -> tetap pindah_tab (bukan layar_mati)
+        env.emitVisibility('hidden')
+        vi.setSystemTime(new Date(Date.now() + 7000))
+        monoNow += 100
+        env.emitVisibility('visible')
+        expect(onCatat).toHaveBeenCalledTimes(2)
+        expect(onCatat).toHaveBeenLastCalledWith('pindah_tab', 210_000, 7000)
+
+        perfSpy.mockRestore()
+        lepas()
+    })
+
+    it('27. Tauri Windows: keluar fullscreen >= 2 dtk mencatat keluar_layar_penuh, pemulihan < 2 dtk atau pindah fokus membatalkannya', async () => {
+        buatLingkunganDom({ visibilityState: 'visible', focused: true })
+        const onCatat = vi.fn()
+        let isFs = true
+        let onResizeTauri: (() => void) | undefined
+        let onFocusTauri: ((e: { payload: boolean }) => void) | undefined
+
+        const lepas = pasangPengawasKepergian({
+            pakaiNative: false,
+            pakaiTauri: true,
+            pantauBlur: false,
+            msSejakMulai: () => 220_000,
+            onCatat,
+            bacaPlatform: () => 'pwa',
+            imporJendelaTauri: async () => ({
+                isFocused: async () => true,
+                onFocusChanged: async (cb) => {
+                    onFocusTauri = cb
+                    return vi.fn()
+                },
+                isFullscreen: async () => isFs,
+                onResized: async (cb) => {
+                    onResizeTauri = cb
+                    return vi.fn()
+                },
+            }),
+        })
+        await flushMicrotasks()
+        expect(onResizeTauri).toBeDefined()
+        expect(onFocusTauri).toBeDefined()
+
+        // 1) Keluar lalu kembali fullscreen < 2 dtk -> dibatalkan
+        isFs = false
+        onResizeTauri?.()
+        await flushMicrotasks()
+        vi.advanceTimersByTime(1000)
+        isFs = true
+        onResizeTauri?.()
+        await flushMicrotasks()
+        vi.advanceTimersByTime(2000)
+        await flushMicrotasks()
+        expect(onCatat).not.toHaveBeenCalled()
+
+        // 2) Keluar fullscreen lalu kehilangan fokus OS -> timer fullscreen dibatalkan (tidak dobel)
+        isFs = false
+        onResizeTauri?.()
+        await flushMicrotasks()
+        vi.advanceTimersByTime(1000)
+        onFocusTauri?.({ payload: false })
+        vi.advanceTimersByTime(2000)
+        onFocusTauri?.({ payload: true })
+        await flushMicrotasks()
+        expect(onCatat).not.toHaveBeenCalled()
+
+        // 3) Keluar fullscreen >= 2 dtk sambil tetap fokus -> tercatat tepat 1 keluar_layar_penuh
+        isFs = false
+        onResizeTauri?.()
+        await flushMicrotasks()
+        vi.advanceTimersByTime(2000)
+        await flushMicrotasks()
+
+        expect(onCatat).toHaveBeenCalledTimes(1)
+        expect(onCatat).toHaveBeenCalledWith('keluar_layar_penuh', 220_000, 2000)
+        lepas()
     })
 })

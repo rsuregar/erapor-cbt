@@ -192,7 +192,7 @@ function PanelDebugStaging() {
         const pantauBlur = harusPantauBlurWindow({ adaNative: false, isTauri: false, jenisPerangkat: perangkat })
         const konfirmasiBlurMs = pantauBlur && harusKonfirmasiBlur(perangkat) ? KONFIRMASI_BLUR_IOS_MS : 0
         const intervalCekFokusMs = pantauBlur && harusKonfirmasiBlur(perangkat) ? INTERVAL_CEK_FOKUS_IOS_MS : 0
-        const ambangJedaFrameMs = pantauBlur && harusKonfirmasiBlur(perangkat) ? AMBANG_JEDA_FRAME_IOS_MS : 0
+        const ambangJedaFrameMs = pantauBlur && perangkat === 'ios' ? AMBANG_JEDA_FRAME_IOS_MS : 0
 
         const lepasPergi = pasangPengawasKepergian({
             pakaiNative: false,
@@ -202,6 +202,7 @@ function PanelDebugStaging() {
             konfirmasiBlurMs,
             intervalCekFokusMs,
             ambangJedaFrameMs,
+            butuhHasFocusFalseSaatBlur: perangkat === 'android',
             msSejakMulai: () => Date.now() - mulaiRef.current,
             onJedaFrame: (jedaMs) => {
                 sumberPergiRef.current = 'blur'
