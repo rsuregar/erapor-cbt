@@ -8,6 +8,9 @@ import {
     harusPantauBlurWindow,
     harusPantauLayarDibagi,
     klasifikasiKepergian,
+    TOLERANSI_PERGI_DESKTOP_MS,
+    TOLERANSI_PERGI_MS,
+    toleransiKepergianMs,
 } from './deteksiKepergian'
 
 describe('deteksiKepergian', () => {
@@ -100,13 +103,17 @@ describe('deteksiKepergian', () => {
         ).toEqual({ jenis: 'latar_belakang', durasiMs: 8000 })
     })
 
-    it('mentoleransi kepergian singkat 1–4.9 detik (mis. notifikasi / salah klik), kecuali paksaCatatSingkat', () => {
+    it('mentoleransi kepergian singkat di bawah toleransi (1–2.4 detik mobile / < 1.5 detik desktop), kecuali paksaCatatSingkat', () => {
+        expect(toleransiKepergianMs({ pakaiTauri: true, jenisPerangkat: 'desktop' })).toBe(TOLERANSI_PERGI_DESKTOP_MS)
+        expect(toleransiKepergianMs({ pakaiTauri: false, jenisPerangkat: 'desktop' })).toBe(TOLERANSI_PERGI_DESKTOP_MS)
+        expect(toleransiKepergianMs({ pakaiTauri: false, jenisPerangkat: 'ios' })).toBe(TOLERANSI_PERGI_MS)
+
         expect(
             klasifikasiKepergian({
                 platform: 'pwa',
                 layarMatiNative: false,
-                selisihDindingMs: 3200,
-                selisihMonotonikMs: 3100,
+                selisihDindingMs: 1800,
+                selisihMonotonikMs: 1700,
             }),
         ).toBeNull()
 
@@ -114,31 +121,42 @@ describe('deteksiKepergian', () => {
             klasifikasiKepergian({
                 platform: 'pwa',
                 layarMatiNative: false,
-                selisihDindingMs: 3200,
-                selisihMonotonikMs: 3100,
+                selisihDindingMs: 1800,
+                selisihMonotonikMs: 1700,
                 paksaCatatSingkat: true,
             }),
-        ).toEqual({ jenis: 'pindah_tab', durasiMs: 3200 })
+        ).toEqual({ jenis: 'pindah_tab', durasiMs: 1800 })
     })
 
-    it('mengklasifikasikan pindah tab di PWA dan aplikasi ke latar di native saat melewati toleransi (>= 5 detik)', () => {
+    it('mengklasifikasikan pindah tab di PWA dan aplikasi ke latar di native saat melewati toleransi (>= 2.5 dtk mobile, >= 1.5 dtk desktop)', () => {
+        expect(
+            klasifikasiKepergian({
+                platform: 'pwa',
+                jenisPerangkat: 'desktop',
+                layarMatiNative: false,
+                selisihDindingMs: 1600,
+                selisihMonotonikMs: 1600,
+                toleransiPergiMs: TOLERANSI_PERGI_DESKTOP_MS,
+            }),
+        ).toEqual({ jenis: 'pindah_tab', durasiMs: 1600 })
+
         expect(
             klasifikasiKepergian({
                 platform: 'pwa',
                 layarMatiNative: false,
-                selisihDindingMs: 5500,
-                selisihMonotonikMs: 5400,
+                selisihDindingMs: 3000,
+                selisihMonotonikMs: 2900,
             }),
-        ).toEqual({ jenis: 'pindah_tab', durasiMs: 5500 })
+        ).toEqual({ jenis: 'pindah_tab', durasiMs: 3000 })
 
         expect(
             klasifikasiKepergian({
                 platform: 'android',
                 layarMatiNative: false,
-                selisihDindingMs: 5500,
-                selisihMonotonikMs: 5400,
+                selisihDindingMs: 3000,
+                selisihMonotonikMs: 2900,
             }),
-        ).toEqual({ jenis: 'latar_belakang', durasiMs: 5500 })
+        ).toEqual({ jenis: 'latar_belakang', durasiMs: 3000 })
     })
 
     it('evaluasiKepergianSingkat menghitung intip cepat berulang dalam jendela 2 menit dan kedaluwarsa di luar jendela', () => {

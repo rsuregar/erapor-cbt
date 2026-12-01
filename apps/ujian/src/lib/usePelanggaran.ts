@@ -17,8 +17,9 @@ import {
     KONFIRMASI_BLUR_IOS_MS,
     MIN_INTIP_TERSEMBUNYI_MS,
     MIN_KEPERGIAN_MS,
+    toleransiKepergianMs,
     TOLERANSI_LAYAR_DIBAGI_MS,
-    TOLERANSI_PERGI_MS,
+    TOLERANSI_LAYAR_PENUH_MS,
 } from '@/lib/deteksiKepergian'
 import { adaNative, apakahLayarMatiNative, dengarFokusJendelaNative, dengarStatusLayarNative, isTauri } from '@/lib/native'
 import { jenisPerangkat, layarDibagi, type JenisPerangkat } from '@/lib/perangkat'
@@ -79,6 +80,8 @@ export type PengawasKepergianOpsi = {
         isFullscreen?: () => Promise<boolean>
         onResized?: (cb: () => void) => Promise<() => void>
     }>
+    cekFokusOsTauri?: () => Promise<boolean>
+    intervalCekFokusTauriMs?: number
 }
 
 /** Pasang semua pendengar kepergian layar ujian (visibilitychange, blur/focus, Capacitor, Tauri). */
@@ -188,9 +191,10 @@ export function pasangPengawasKepergian(opsi: PengawasKepergianOpsi): () => void
             const durasiMs = Math.round(Math.max(selisihMonotonikMs, selisihDindingMs))
             const pakaiHeuristikJam = bolehDeteksiLayarMatiDariJam(opsi.jenisPerangkat)
             const minPergiMs = tersembunyiSaatPergi ? MIN_INTIP_TERSEMBUNYI_MS : MIN_PERGI_MS
+            const toleransiPergiMs = toleransiKepergianMs({ pakaiTauri: opsi.pakaiTauri, jenisPerangkat: opsi.jenisPerangkat })
             const bukanLayarMati = !mati && (!pakaiHeuristikJam || selisihDindingMs - selisihMonotonikMs < 2000)
             let paksaCatatSingkat = false
-            if (durasiMs >= minPergiMs && durasiMs < TOLERANSI_PERGI_MS && bukanLayarMati) {
+            if (durasiMs >= minPergiMs && durasiMs < toleransiPergiMs && bukanLayarMati) {
                 const ev = evaluasiKepergianSingkat(riwayatSingkat, Date.now())
                 riwayatSingkat = ev.riwayatBaru
                 paksaCatatSingkat = ev.lewatiBatas
@@ -203,7 +207,7 @@ export function pasangPengawasKepergian(opsi: PengawasKepergianOpsi): () => void
                 selisihDindingMs,
                 selisihMonotonikMs,
                 minPergiMs,
-                toleransiPergiMs: TOLERANSI_PERGI_MS,
+                toleransiPergiMs,
                 paksaCatatSingkat,
             })
             if (hasil && !opsi.abaikanCatatSekali?.()) {
@@ -278,10 +282,17 @@ export function pasangPengawasKepergian(opsi: PengawasKepergianOpsi): () => void
         : null
     let lepasFokusTauri: (() => void) | null = null
     let lepasResizeTauri: (() => void) | null = null
+    let timerCekTauri: ReturnType<typeof setInterval> | undefined
     let batalTauri = false
     if (opsi.pakaiTauri) {
         const ambilJendela =
             opsi.imporJendelaTauri ?? (() => import('@tauri-apps/api/window').then((m) => m.getCurrentWindow()))
+        const cekFokusOs =
+            opsi.cekFokusOsTauri ??
+            (async () => {
+                const { invoke } = await import('@tauri-apps/api/core')
+                return await invoke<boolean>('apakah_jendela_kios_fokus')
+            })
         void ambilJendela()
             .then(async (jendela) => {
                 if (batalTauri) return
@@ -322,6 +333,30 @@ export function pasangPengawasKepergian(opsi: PengawasKepergianOpsi): () => void
                     }, TOLERANSI_LAYAR_DIBAGI_MS)
                 }
 
+                let sedangCekOs = false
+                const evaluasiFokusOsTauri = async () => {
+                    if (batalTauri || sedangCekOs) return
+                    sedangCekOs = true
+                    try {
+                        const aktifOs = await cekFokusOs().catch(() => true)
+                        if (batalTauri) return
+                        if (!aktifOs) {
+                            if (fokusTauri) {
+                                fokusTauri = false
+                                pergi()
+                            }
+                        } else if (!fokusTauri) {
+                            const fokusJendela = await jendela.isFocused().catch(() => true)
+                            if (batalTauri || !fokusJendela) return
+                            fokusTauri = true
+                            kembali()
+                            void cekFullscreenTauri()
+                        }
+                    } finally {
+                        sedangCekOs = false
+                    }
+                }
+
                 fokusTauri = await jendela.isFocused().catch(() => true)
                 const lepas = await jendela.onFocusChanged(({ payload: fokus }) => {
                     fokusTauri = fokus
@@ -343,6 +378,12 @@ export function pasangPengawasKepergian(opsi: PengawasKepergianOpsi): () => void
                     })
                     if (batalTauri) lepasR()
                     else lepasResizeTauri = lepasR
+                }
+                const jedaCekOs = opsi.intervalCekFokusTauriMs ?? 300
+                if (jedaCekOs > 0) {
+                    timerCekTauri = setInterval(() => {
+                        void evaluasiFokusOsTauri()
+                    }, jedaCekOs)
                 }
                 void cekFullscreenTauri()
             })
@@ -402,8 +443,9 @@ export function pasangPengawasKepergian(opsi: PengawasKepergianOpsi): () => void
             ) {
                 terakhirKembaliDinding = sekarangDinding
                 opsi.onJedaFrame?.(jedaMs)
+                const toleransiFrameMs = toleransiKepergianMs({ pakaiTauri: opsi.pakaiTauri, jenisPerangkat: opsi.jenisPerangkat })
                 let paksaCatatSingkat = false
-                if (jedaMs < TOLERANSI_PERGI_MS) {
+                if (jedaMs < toleransiFrameMs) {
                     const ev = evaluasiKepergianSingkat(riwayatSingkat, sekarangDinding)
                     riwayatSingkat = ev.riwayatBaru
                     paksaCatatSingkat = ev.lewatiBatas
@@ -415,7 +457,7 @@ export function pasangPengawasKepergian(opsi: PengawasKepergianOpsi): () => void
                     selisihDindingMs: jedaMs,
                     selisihMonotonikMs: jedaMs,
                     minPergiMs: ambangJedaFrame,
-                    toleransiPergiMs: TOLERANSI_PERGI_MS,
+                    toleransiPergiMs: toleransiFrameMs,
                     paksaCatatSingkat,
                 })
                 if (hasil && !opsi.abaikanCatatSekali?.()) {
@@ -448,6 +490,7 @@ export function pasangPengawasKepergian(opsi: PengawasKepergianOpsi): () => void
         batalKonfirmasiBlur()
         batalKonfirmasiFokusNative()
         batalKeluarLpTauri()
+        if (timerCekTauri) clearInterval(timerCekTauri)
         if (timerCekFokus) clearInterval(timerCekFokus)
         lepasFokusTauri?.()
         lepasResizeTauri?.()
@@ -499,9 +542,9 @@ export function pasangPengawasLayarPenuh(opsi: {
                     punyaFokus: document.hasFocus(),
                 })
             ) {
-                opsi.onCatat('keluar_layar_penuh', mulaiKeluar, TOLERANSI_PERGI_MS)
+                opsi.onCatat('keluar_layar_penuh', mulaiKeluar, TOLERANSI_LAYAR_PENUH_MS)
             }
-        }, TOLERANSI_PERGI_MS)
+        }, TOLERANSI_LAYAR_PENUH_MS)
     }
     document.addEventListener('fullscreenchange', ubah)
 

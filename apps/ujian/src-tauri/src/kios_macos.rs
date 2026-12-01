@@ -207,6 +207,84 @@ pub fn atur_kios_sinkron(app: &tauri::AppHandle, aktif: bool) {
     }
 }
 
+/// Evaluasi status aktif Exam Browser macOS secara murni agar mudah diuji unit.
+#[cfg_attr(any(debug_assertions, not(target_os = "macos")), allow(dead_code))]
+pub fn evaluasi_aktif_jendela_macos(
+    app_aktif: bool,
+    di_space_aktif: bool,
+    jendela_terlihat: bool,
+    jendela_kunci: bool,
+) -> bool {
+    app_aktif && di_space_aktif && jendela_terlihat && jendela_kunci
+}
+
+#[cfg(all(target_os = "macos", not(debug_assertions)))]
+fn jendela_masih_aktif_di_main_thread(app: &tauri::AppHandle) -> bool {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApplication, NSWindow, NSWindowOcclusionState};
+    use tauri::Manager;
+
+    let Some(mtm) = MainThreadMarker::new() else {
+        return true;
+    };
+    let app_kit = NSApplication::sharedApplication(mtm);
+    if !app_kit.isActive() {
+        return false;
+    }
+    let Some(jendela) = app.get_webview_window("main") else {
+        return true;
+    };
+    let Ok(ptr) = jendela.ns_window() else {
+        return true;
+    };
+    if ptr.is_null() {
+        return true;
+    }
+    let ns_win_ptr = ptr as *const NSWindow;
+    let (di_space_aktif, jendela_terlihat, jendela_kunci) = unsafe {
+        (
+            (*ns_win_ptr).isOnActiveSpace(),
+            (*ns_win_ptr)
+                .occlusionState()
+                .contains(NSWindowOcclusionState::Visible),
+            (*ns_win_ptr).isKeyWindow(),
+        )
+    };
+    evaluasi_aktif_jendela_macos(true, di_space_aktif, jendela_terlihat, jendela_kunci)
+}
+
+/// Memeriksa di tingkat macOS apakah jendela ujian benar-benar aktif, tampil di Space aktif,
+/// tidak tertutup/tersembunyi di Space lain (gestur 4 jari / Mission Control), dan masih key window.
+#[cfg_attr(any(debug_assertions, not(target_os = "macos")), allow(dead_code))]
+pub fn jendela_masih_aktif(app: &tauri::AppHandle) -> bool {
+    #[cfg(all(target_os = "macos", not(debug_assertions)))]
+    {
+        use objc2::MainThreadMarker;
+
+        if MainThreadMarker::new().is_some() {
+            return jendela_masih_aktif_di_main_thread(app);
+        }
+        let (tx, rx) = std::sync::mpsc::sync_channel::<bool>(1);
+        let handle = app.clone();
+        if app
+            .run_on_main_thread(move || {
+                let _ = tx.send(jendela_masih_aktif_di_main_thread(&handle));
+            })
+            .is_ok()
+        {
+            return rx
+                .recv_timeout(std::time::Duration::from_millis(250))
+                .unwrap_or(true);
+        }
+        true
+    }
+    #[cfg(not(all(target_os = "macos", not(debug_assertions))))]
+    {
+        let _ = app;
+        true
+    }
+}
+
 /// Menegakkan kembali presentation options & anti-tiling jika mode kios sedang aktif
 /// (mis. setelah transisi `toggleFullScreen:` asinkron selesai atau jendela kembali fokus).
 pub fn sinkronkan_jika_aktif(app: &tauri::AppHandle) {
@@ -304,5 +382,14 @@ mod tests {
                 | NSApplicationPresentationOptions::AutoHideDock
                 | NSApplicationPresentationOptions::AutoHideMenuBar
         ));
+    }
+
+    #[test]
+    fn evaluasi_aktif_jendela_macos_deteksi_pindah_space_dan_oklusi() {
+        assert!(evaluasi_aktif_jendela_macos(true, true, true, true));
+        assert!(!evaluasi_aktif_jendela_macos(false, true, true, true));
+        assert!(!evaluasi_aktif_jendela_macos(true, false, true, true));
+        assert!(!evaluasi_aktif_jendela_macos(true, true, false, true));
+        assert!(!evaluasi_aktif_jendela_macos(true, true, true, false));
     }
 }

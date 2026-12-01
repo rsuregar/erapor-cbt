@@ -64,10 +64,26 @@ export function harusCatatMuatUlang(params: {
 
 export const MIN_KEPERGIAN_MS = 1000
 export const MIN_INTIP_TERSEMBUNYI_MS = 400
-export const TOLERANSI_PERGI_MS = 5000
+export const TOLERANSI_PERGI_MS = 2500
+export const TOLERANSI_PERGI_DESKTOP_MS = 1500
+export const TOLERANSI_LAYAR_PENUH_MS = 5000
 export const TOLERANSI_LAYAR_DIBAGI_MS = 2000
 export const JENDELA_INTIP_CEPAT_MS = 120_000
 export const BATAS_INTIP_CEPAT = 3
+
+/**
+ * Di Exam Browser / desktop tidak ada panel notifikasi HP maupun papan ketik virtual,
+ * sehingga toleransi perpindahan layar lebih ketat (1,5 dtk) agar gestur 4 jari pindah
+ * Space/Desktop langsung terdeteksi sejak percobaan pertama.
+ */
+export function toleransiKepergianMs(params: {
+    pakaiTauri?: boolean
+    jenisPerangkat?: JenisPerangkat
+}): number {
+    return params.pakaiTauri || params.jenisPerangkat === 'desktop'
+        ? TOLERANSI_PERGI_DESKTOP_MS
+        : TOLERANSI_PERGI_MS
+}
 
 /**
  * Di iOS/iPadOS WebKit PWA dan Android (browser yang membekukan tab latar maupun APK yang sudah

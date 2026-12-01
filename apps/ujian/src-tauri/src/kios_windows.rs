@@ -100,6 +100,18 @@ pub fn apakah_posisi_jendela_menyusut(
         || (ubah_posisi && (x != mon_left || y != mon_top))
 }
 
+/// Evaluasi status aktif Exam Browser Windows (terlihat, tidak minimize, tidak di-cloak DWM di
+/// Virtual Desktop lain oleh gestur touchpad 4-jari, dan foreground window adalah jendela kita).
+#[cfg_attr(any(debug_assertions, not(target_os = "windows")), allow(dead_code))]
+pub fn evaluasi_aktif_jendela_windows(
+    terlihat: bool,
+    diminimalkan: bool,
+    cloaked: u32,
+    fg_milik_kita: bool,
+) -> bool {
+    terlihat && !diminimalkan && cloaked == 0 && fg_milik_kita
+}
+
 /// Tentukan apakah tombol/kombinasi tombol harus diblokir saat Exam Browser Windows aktif:
 /// - `Win` kiri/kanan (Start Menu, Win+D, Win+E, Win+R, Win+Tab, Win+G)
 /// - `Apps` (menu konteks), `Sleep`, `PrintScreen` (`VK_SNAPSHOT`), `F11`, tombol peluncur perangkat keras
@@ -239,6 +251,54 @@ mod win32 {
         fn DefWindowProcW(h_wnd: *mut c_void, msg: u32, w_param: usize, l_param: isize) -> isize;
         fn MonitorFromWindow(hwnd: *mut c_void, dw_flags: u32) -> *mut c_void;
         fn GetMonitorInfoW(h_monitor: *mut c_void, lpmi: *mut MONITORINFO) -> i32;
+        fn IsWindowVisible(hwnd: *mut c_void) -> i32;
+        fn IsIconic(hwnd: *mut c_void) -> i32;
+        fn GetForegroundWindow() -> *mut c_void;
+        fn IsChild(hwnd_parent: *mut c_void, hwnd: *mut c_void) -> i32;
+    }
+
+    #[link(name = "dwmapi")]
+    unsafe extern "system" {
+        fn DwmGetWindowAttribute(
+            hwnd: *mut c_void,
+            dw_attribute: u32,
+            pv_attribute: *mut c_void,
+            cb_attribute: u32,
+        ) -> i32;
+    }
+
+    const DWMWA_CLOAKED: u32 = 14;
+
+    pub fn status_cloaked_hwnd(hwnd: *mut c_void) -> u32 {
+        if hwnd.is_null() {
+            return 0;
+        }
+        let mut cloaked: u32 = 0;
+        let hr = unsafe {
+            DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_CLOAKED,
+                (&mut cloaked as *mut u32).cast::<c_void>(),
+                std::mem::size_of::<u32>() as u32,
+            )
+        };
+        if hr == 0 {
+            cloaked
+        } else {
+            0
+        }
+    }
+
+    pub fn jendela_masih_aktif_hwnd(hwnd: *mut c_void) -> bool {
+        if hwnd.is_null() {
+            return true;
+        }
+        let terlihat = unsafe { IsWindowVisible(hwnd) } != 0;
+        let diminimalkan = unsafe { IsIconic(hwnd) } != 0;
+        let cloaked = status_cloaked_hwnd(hwnd);
+        let fg = unsafe { GetForegroundWindow() };
+        let fg_milik_kita = !fg.is_null() && (fg == hwnd || unsafe { IsChild(hwnd, fg) } != 0);
+        super::evaluasi_aktif_jendela_windows(terlihat, diminimalkan, cloaked, fg_milik_kita)
     }
 
     unsafe extern "system" fn kiosk_wnd_proc(
@@ -357,6 +417,26 @@ mod win32 {
     }
 }
 
+#[cfg_attr(any(debug_assertions, not(target_os = "windows")), allow(dead_code))]
+pub fn apakah_jendela_tersembunyi_dwm(window: &tauri::WebviewWindow) -> bool {
+    #[cfg(all(target_os = "windows", not(debug_assertions)))]
+    if let Ok(hwnd) = window.hwnd() {
+        return win32::status_cloaked_hwnd(hwnd.0) != 0;
+    }
+    #[cfg(not(all(target_os = "windows", not(debug_assertions))))]
+    let _ = window;
+    false
+}
+
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub fn jendela_masih_aktif(window: &tauri::WebviewWindow) -> bool {
+    #[cfg(all(target_os = "windows", not(debug_assertions)))]
+    if let Ok(hwnd) = window.hwnd() {
+        return win32::jendela_masih_aktif_hwnd(hwnd.0);
+    }
+    window.is_focused().unwrap_or(true)
+}
+
 #[cfg_attr(debug_assertions, allow(dead_code))]
 pub fn pasang_kunci_jendela(window: &tauri::WebviewWindow) {
     #[cfg(all(target_os = "windows", not(debug_assertions)))]
@@ -439,5 +519,15 @@ mod tests {
         ));
         // Full monitor penuh -> tidak menyusut
         assert!(!apakah_posisi_jendela_menyusut(0, 0, 1920, 1080, 0, 0, 0, 1920, 1080));
+    }
+
+    #[test]
+    fn evaluasi_aktif_jendela_windows_deteksi_virtual_desktop_cloaked_dan_fokus() {
+        assert!(evaluasi_aktif_jendela_windows(true, false, 0, true));
+        assert!(!evaluasi_aktif_jendela_windows(false, false, 0, true));
+        assert!(!evaluasi_aktif_jendela_windows(true, true, 0, true));
+        // DWM_CLOAKED_SHELL (2) saat pengguna menggeser 4 jari ke Virtual Desktop lain
+        assert!(!evaluasi_aktif_jendela_windows(true, false, 2, true));
+        assert!(!evaluasi_aktif_jendela_windows(true, false, 0, false));
     }
 }

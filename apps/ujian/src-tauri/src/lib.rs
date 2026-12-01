@@ -106,6 +106,9 @@ static PERNAH_FULLSCREEN: AtomicBool = AtomicBool::new(false);
 /// Menjaga jeda antar panggilan `set_fullscreen(true)` agar animasi `toggleFullScreen:` macOS tidak terpanggil ganda.
 #[cfg_attr(debug_assertions, allow(dead_code))]
 static TERAKHIR_PAKSA_FULLSCREEN: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+/// Menjaga jeda antar pemulihan fokus paksa Windows agar tidak memicu loop focus-bounce atau menutupi perpindahan Virtual Desktop.
+#[cfg_attr(any(debug_assertions, not(target_os = "windows")), allow(dead_code))]
+static TERAKHIR_PAKSA_FOKUS: Mutex<Option<std::time::Instant>> = Mutex::new(None);
 
 #[cfg_attr(debug_assertions, allow(dead_code))]
 fn boleh_paksa_fullscreen_ulang(terakhir: &mut Option<std::time::Instant>, sekarang: std::time::Instant) -> bool {
@@ -244,6 +247,27 @@ fn atur_tetap_menyala(
     {
         let _ = (app, state);
         Ok(())
+    }
+}
+
+#[tauri::command]
+fn apakah_jendela_kios_fokus(app: tauri::AppHandle) -> bool {
+    #[cfg(all(target_os = "macos", not(debug_assertions)))]
+    {
+        return kios_macos::jendela_masih_aktif(&app);
+    }
+    #[cfg(all(target_os = "windows", not(debug_assertions)))]
+    {
+        return app
+            .get_webview_window("main")
+            .map(|w| kios_windows::jendela_masih_aktif(&w))
+            .unwrap_or(true);
+    }
+    #[cfg(not(all(any(target_os = "macos", target_os = "windows"), not(debug_assertions))))]
+    {
+        app.get_webview_window("main")
+            .and_then(|w| w.is_focused().ok())
+            .unwrap_or(true)
     }
 }
 
@@ -448,6 +472,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             keluar_aplikasi,
             atur_kios_macos,
+            apakah_jendela_kios_fokus,
             atur_proteksi_konten_jendela,
             arsitektur_aplikasi,
             bersihkan_clipboard,
@@ -530,12 +555,23 @@ pub fn run() {
             }
             tauri::WindowEvent::Focused(false) => {
                 #[cfg(all(target_os = "windows", not(debug_assertions)))]
-                if kios_windows::sedang_aktif() && PERNAH_FULLSCREEN.load(Ordering::SeqCst) {
-                    let _ = window.set_always_on_top(true);
-                    if !window.is_fullscreen().unwrap_or(false) {
-                        let _ = window.set_fullscreen(true);
+                if kios_windows::sedang_aktif()
+                    && PERNAH_FULLSCREEN.load(Ordering::SeqCst)
+                    && !kios_windows::apakah_jendela_tersembunyi_dwm(window)
+                {
+                    let boleh = TERAKHIR_PAKSA_FOKUS
+                        .lock()
+                        .map(|mut g| {
+                            boleh_paksa_fullscreen_ulang(&mut g, std::time::Instant::now())
+                        })
+                        .unwrap_or(true);
+                    if boleh {
+                        let _ = window.set_always_on_top(true);
+                        if !window.is_fullscreen().unwrap_or(false) {
+                            let _ = window.set_fullscreen(true);
+                        }
+                        let _ = window.set_focus();
                     }
-                    let _ = window.set_focus();
                 }
                 #[cfg(not(all(target_os = "windows", not(debug_assertions))))]
                 let _ = window;
