@@ -181,7 +181,7 @@ describe('E2E pencegahan false positive pelanggaran & proteksi konten', () => {
         lepas()
     })
 
-    it('4. Tauri: Alt+Tab singkat 3 dtk = 0 pelanggaran; Alt+Tab nyata 6 dtk = 1 pelanggaran', async () => {
+    it('4. Tauri: glitch singkat 1.2 dtk = 0 pelanggaran; pindah 4 jari / Alt+Tab 2 dtk = 1 pelanggaran', async () => {
         buatLingkunganDom()
         const onCatat = vi.fn()
         let onFocusTauri: ((e: { payload: boolean }) => void) | undefined
@@ -193,6 +193,7 @@ describe('E2E pencegahan false positive pelanggaran & proteksi konten', () => {
             msSejakMulai: () => 15_000,
             onCatat,
             bacaPlatform: () => 'pwa',
+            intervalCekFokusTauriMs: 0,
             imporJendelaTauri: async () => ({
                 isFocused: async () => true,
                 onFocusChanged: async (cb) => {
@@ -203,22 +204,22 @@ describe('E2E pencegahan false positive pelanggaran & proteksi konten', () => {
         })
         await flushMicrotasks()
 
-        // Alt+Tab singkat 3 detik -> ditoleransi
+        // Glitch sangat singkat 1.2 detik -> ditoleransi
         onFocusTauri!( { payload: false } )
-        vi.advanceTimersByTime(3000)
+        vi.advanceTimersByTime(1200)
         onFocusTauri!( { payload: true } )
         expect(onCatat).not.toHaveBeenCalled()
 
-        // Alt+Tab nyata 6 detik -> tercatat
+        // Pindah 4 jari / Alt+Tab 2 detik -> langsung tercatat
         onFocusTauri!( { payload: false } )
-        vi.advanceTimersByTime(6000)
+        vi.advanceTimersByTime(2000)
         onFocusTauri!( { payload: true } )
         expect(onCatat).toHaveBeenCalledTimes(1)
-        expect(onCatat).toHaveBeenCalledWith('pindah_tab', 15_000, 6000)
+        expect(onCatat).toHaveBeenCalledWith('pindah_tab', 15_000, 2000)
         lepas()
     })
 
-    it('5. PWA: notifikasi / salah klik singkat 4 dtk menghasilkan 0 pelanggaran', () => {
+    it('5. PWA: notifikasi / salah klik singkat 1.8 dtk menghasilkan 0 pelanggaran', () => {
         const env = buatLingkunganDom()
         const onCatat = vi.fn()
 
@@ -232,14 +233,14 @@ describe('E2E pencegahan false positive pelanggaran & proteksi konten', () => {
         })
 
         env.emitBlur()
-        vi.advanceTimersByTime(4000)
+        vi.advanceTimersByTime(1800)
         env.emitFocus()
 
         expect(onCatat).not.toHaveBeenCalled()
         lepas()
     })
 
-    it('6. PWA: intip cepat 3x dalam 2 menit memicu pelanggaran ke-3 dan reset setelah lewat 2 menit', () => {
+    it('6. PWA: intip cepat 3x (< 2.5 dtk) dalam 2 menit memicu pelanggaran ke-3 dan reset setelah lewat 2 menit', () => {
         const env = buatLingkunganDom()
         const onCatat = vi.fn()
 
@@ -252,30 +253,30 @@ describe('E2E pencegahan false positive pelanggaran & proteksi konten', () => {
             bacaPlatform: () => 'pwa',
         })
 
-        // Intip 1 & 2 (3 dtk tiap kali, jarak 30 dtk) -> belum dicatat
+        // Intip 1 & 2 (2 dtk tiap kali, jarak 30 dtk) -> belum dicatat
         env.emitBlur()
-        vi.advanceTimersByTime(3000)
+        vi.advanceTimersByTime(2000)
         env.emitFocus()
         expect(onCatat).toHaveBeenCalledTimes(0)
 
         vi.advanceTimersByTime(30_000)
         env.emitBlur()
-        vi.advanceTimersByTime(3000)
+        vi.advanceTimersByTime(2000)
         env.emitFocus()
         expect(onCatat).toHaveBeenCalledTimes(0)
 
         // Intip ke-3 dalam 2 menit -> dicatat
         vi.advanceTimersByTime(30_000)
         env.emitBlur()
-        vi.advanceTimersByTime(3000)
+        vi.advanceTimersByTime(2000)
         env.emitFocus()
         expect(onCatat).toHaveBeenCalledTimes(1)
-        expect(onCatat).toHaveBeenCalledWith('pindah_tab', 30_000, 3000)
+        expect(onCatat).toHaveBeenCalledWith('pindah_tab', 30_000, 2000)
 
-        // Lewat > 2 menit, satu kali intip 3 dtk lagi tidak memicu
+        // Lewat > 2 menit, satu kali intip 2 dtk lagi tidak memicu
         vi.advanceTimersByTime(150_000)
         env.emitBlur()
-        vi.advanceTimersByTime(3000)
+        vi.advanceTimersByTime(2000)
         env.emitFocus()
         expect(onCatat).toHaveBeenCalledTimes(1)
         lepas()
@@ -329,11 +330,11 @@ describe('E2E pencegahan false positive pelanggaran & proteksi konten', () => {
             onCatat,
         })
 
-        // Fullscreen lepas 10 ms sebelum Alt+Tab (window.blur)
+        // Fullscreen lepas 10 ms sebelum Alt+Tab sangat singkat (1.2 dtk)
         env.emitFullscreen(null)
         vi.advanceTimersByTime(10)
         env.emitBlur()
-        vi.advanceTimersByTime(4500)
+        vi.advanceTimersByTime(1200)
         env.emitFocus()
         // Tunggu lagi 5 detik setelah kembali: timer fullscreen lama sudah dibatalkan sehingga tidak meledak belakangan.
         vi.advanceTimersByTime(5000)
@@ -1195,13 +1196,13 @@ describe('E2E pencegahan false positive pelanggaran & proteksi konten', () => {
         await flushMicrotasks()
         expect(onCatat).not.toHaveBeenCalled()
 
-        // 2) Keluar fullscreen lalu kehilangan fokus OS -> timer fullscreen dibatalkan (tidak dobel)
+        // 2) Keluar fullscreen lalu kehilangan fokus OS singkat (< 1.5 dtk) -> timer fullscreen dibatalkan (tidak dobel)
         isFs = false
         onResizeTauri?.()
         await flushMicrotasks()
         vi.advanceTimersByTime(1000)
         onFocusTauri?.({ payload: false })
-        vi.advanceTimersByTime(2000)
+        vi.advanceTimersByTime(1200)
         onFocusTauri?.({ payload: true })
         await flushMicrotasks()
         expect(onCatat).not.toHaveBeenCalled()
@@ -1215,6 +1216,41 @@ describe('E2E pencegahan false positive pelanggaran & proteksi konten', () => {
 
         expect(onCatat).toHaveBeenCalledTimes(1)
         expect(onCatat).toHaveBeenCalledWith('keluar_layar_penuh', 220_000, 2000)
+        lepas()
+    })
+
+    it('28. Tauri macOS/Windows: pindah Space / Virtual Desktop 4 jari (tanpa onFocusChanged) tetap terdeteksi lewat cekFokusOsTauri', async () => {
+        buatLingkunganDom({ visibilityState: 'visible', focused: true })
+        const onCatat = vi.fn()
+        let aktifDiOs = true
+
+        const lepas = pasangPengawasKepergian({
+            pakaiNative: false,
+            pakaiTauri: true,
+            pantauBlur: false,
+            msSejakMulai: () => 240_000,
+            onCatat,
+            bacaPlatform: () => 'pwa',
+            intervalCekFokusTauriMs: 300,
+            cekFokusOsTauri: async () => aktifDiOs,
+            imporJendelaTauri: async () => ({
+                isFocused: async () => true,
+                onFocusChanged: async () => vi.fn(),
+            }),
+        })
+        await flushMicrotasks()
+
+        // Murid menggeser 4 jari ke Space kosong macOS / Virtual Desktop Windows selama 1.8 detik.
+        aktifDiOs = false
+        await vi.advanceTimersByTimeAsync(300)
+        await vi.advanceTimersByTimeAsync(1800)
+
+        // Kembali ke Space / Virtual Desktop ujian.
+        aktifDiOs = true
+        await vi.advanceTimersByTimeAsync(300)
+
+        expect(onCatat).toHaveBeenCalledTimes(1)
+        expect(onCatat).toHaveBeenCalledWith('pindah_tab', 240_000, 2100)
         lepas()
     })
 })
