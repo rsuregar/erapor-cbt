@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { bersihkanServiceWorkerNative, terapkanPembaruan } from './pembaruanPwa'
+import { bersihkanServiceWorkerNative, cekPembaruanPwaSekarang, terapkanPembaruan } from './pembaruanPwa'
 
 describe('bersihkanServiceWorkerNative', () => {
     afterEach(() => {
@@ -125,5 +125,49 @@ describe('terapkanPembaruan', () => {
 
         vi.advanceTimersByTime(3000)
         expect(reload).toHaveBeenCalledTimes(1)
+    })
+})
+
+describe('cekPembaruanPwaSekarang', () => {
+    afterEach(() => {
+        vi.restoreAllMocks()
+        vi.unstubAllGlobals()
+    })
+
+    it('memanggil reg.update() dan mengembalikan tersedia bila ada service worker waiting', async () => {
+        vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(false)
+        const update = vi.fn().mockResolvedValue(undefined)
+        vi.stubGlobal('window', {})
+        vi.stubGlobal('navigator', {
+            serviceWorker: {
+                controller: {},
+                getRegistration: vi.fn().mockResolvedValue({
+                    update,
+                    waiting: { state: 'installed' },
+                }),
+            },
+        })
+
+        await expect(cekPembaruanPwaSekarang()).resolves.toBe('tersedia')
+        expect(update).toHaveBeenCalledOnce()
+    })
+
+    it('mengembalikan terbaru bila tidak ada service worker waiting atau installing', async () => {
+        vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(false)
+        const update = vi.fn().mockResolvedValue(undefined)
+        vi.stubGlobal('window', {})
+        vi.stubGlobal('navigator', {
+            serviceWorker: {
+                controller: {},
+                getRegistration: vi.fn().mockResolvedValue({
+                    update,
+                    waiting: null,
+                    installing: null,
+                }),
+            },
+        })
+
+        await expect(cekPembaruanPwaSekarang()).resolves.toBe('terbaru')
+        expect(update).toHaveBeenCalledOnce()
     })
 })

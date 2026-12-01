@@ -104,7 +104,7 @@ export function TautanUnduhApp() {
     const [bukaLain, setBukaLain] = useState(ini === null)
     const { data, isLoading, isError } = useQuery({
         queryKey: ['unduhan-app'],
-        queryFn: cariUnduhan,
+        queryFn: () => cariUnduhan(),
         initialData: UNDUHAN_TERBARU,
         enabled: online && !isNative(),
         staleTime: 60 * 60 * 1000,
@@ -336,7 +336,7 @@ export function UnduhDesktop() {
     const [ini] = useState(perangkatIni)
     const { data, isLoading, isError } = useQuery({
         queryKey: ['unduhan-app'],
-        queryFn: cariUnduhan,
+        queryFn: () => cariUnduhan(),
         initialData: UNDUHAN_TERBARU,
         enabled: online && !isNative(),
         staleTime: 60 * 60 * 1000,

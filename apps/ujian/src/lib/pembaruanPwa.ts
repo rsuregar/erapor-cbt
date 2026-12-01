@@ -69,6 +69,55 @@ export async function bersihkanServiceWorkerNative(): Promise<boolean> {
     return dikontrol
 }
 
+const pendengarPwa = new Set<() => void>()
+
+const kabariPwaTersedia = () => {
+    for (const fn of pendengarPwa) fn()
+}
+
+/**
+ * Memaksa browser memeriksa Service Worker terbaru sekarang.
+ * Mengembalikan 'tersedia' bila worker baru sudah siap menunggu dipasang.
+ */
+export async function cekPembaruanPwaSekarang(batasTungguMs = 5000): Promise<'tersedia' | 'terbaru'> {
+    if (isNative() || !('serviceWorker' in navigator)) return 'terbaru'
+    const reg = await navigator.serviceWorker.getRegistration().catch(() => undefined)
+    if (!reg) return 'terbaru'
+
+    await reg.update().catch(() => undefined)
+
+    if (!navigator.serviceWorker.controller) return 'terbaru'
+    if (reg.waiting) {
+        kabariPwaTersedia()
+        return 'tersedia'
+    }
+
+    const menunggu = reg.installing
+    if (!menunggu) return 'terbaru'
+
+    return await new Promise<'tersedia' | 'terbaru'>((resolve) => {
+        let selesai = false
+        const akhiri = (hasil: 'tersedia' | 'terbaru') => {
+            if (selesai) return
+            selesai = true
+            clearTimeout(timer)
+            menunggu.removeEventListener('statechange', saatBerubah)
+            if (hasil === 'tersedia') kabariPwaTersedia()
+            resolve(hasil)
+        }
+        const saatBerubah = () => {
+            if (menunggu.state === 'installed' && navigator.serviceWorker.controller) {
+                akhiri('tersedia')
+            } else if (menunggu.state === 'redundant') {
+                akhiri(reg.waiting ? 'tersedia' : 'terbaru')
+            }
+        }
+        const timer = setTimeout(() => akhiri(reg.waiting ? 'tersedia' : 'terbaru'), batasTungguMs)
+        menunggu.addEventListener('statechange', saatBerubah)
+        saatBerubah()
+    })
+}
+
 /**
  * true bila versi PWA baru sudah terunduh dan menunggu dipasang. Dicek saat dibuka, saat
  * tab kembali terlihat, dan tiap 30 menit. Selalu false di app native.
@@ -83,6 +132,7 @@ export function usePembaruanPwa(): boolean {
         let terpasangUpdateFound = false
         // Pemasangan pertama (belum ada controller) bukan "pembaruan".
         const tandai = () => aktif && !!navigator.serviceWorker.controller && setTersedia(true)
+        pendengarPwa.add(tandai)
         const pantauSw = (sw: ServiceWorker | null | undefined) => {
             sw?.addEventListener('statechange', () => sw.state === 'installed' && tandai())
         }
@@ -108,6 +158,7 @@ export function usePembaruanPwa(): boolean {
 
         return () => {
             aktif = false
+            pendengarPwa.delete(tandai)
             clearInterval(t)
             document.removeEventListener('visibilitychange', saatTerlihat)
             reg?.removeEventListener('updatefound', pantauPemasangan)

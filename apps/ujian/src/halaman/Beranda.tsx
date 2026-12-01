@@ -2,7 +2,7 @@ import { FotoMurid } from '@/komponen/FotoMurid'
 import { IndikatorKoneksi } from '@/komponen/IndikatorKoneksi'
 import { Lencana, type NadaLencana } from '@/komponen/Lencana'
 import { SpanduOffline } from '@/komponen/SpanduOffline'
-import { SpanduPembaruan } from '@/komponen/SpanduPembaruan'
+import { SpanduPembaruan, TombolCekPembaruan } from '@/komponen/SpanduPembaruan'
 import { SpanduPwaDesktop } from '@/komponen/SpanduPwaDesktop'
 import { Tombol } from '@/komponen/Tombol'
 import { api } from '@/lib/api'
@@ -608,7 +608,7 @@ export default function Beranda() {
 
                 {/* Footer Informasi Versi Aplikasi */}
                 <footer className="pt-4 pb-2 text-center space-y-1 text-slate-600 text-xs">
-                    <div className="flex items-center justify-center gap-1.5">
+                    <div className="flex flex-wrap items-center justify-center gap-1.5">
                         <span className="font-semibold text-slate-700">CBT Al Akhyar</span>
                         <span>&bull;</span>
                         <span className="rounded bg-slate-100 px-1.5 py-0.5 font-medium text-slate-700">
@@ -628,6 +628,7 @@ export default function Beranda() {
                                   : 'Web PWA'}
                         </span>
                     </div>
+                    <TombolCekPembaruan />
                     <p>Yayasan Pendidikan Islam Al Akhyar</p>
                 </footer>
             </main>

@@ -256,18 +256,24 @@ function bacaCache(arch?: ArchRilis): IsiCache | null {
 }
 
 /** null = sudah versi terbaru atau platform ini tidak dicek. Melempar galat bila jaringan/GitHub gagal. */
-export async function cekPembaruan(): Promise<InfoPembaruan | null> {
+export async function cekPembaruan(opsi?: { paksa?: boolean }): Promise<InfoPembaruan | null> {
     const platform = platformRilis()
     if (!platform) return null
 
     const arch = await ambilArsitekturDesktop()
-    const cache = bacaCache(arch)
+    const cache = opsi?.paksa ? null : bacaCache(arch)
     if (cache) return cache.info
 
     const res = await fetchGithub(`https://api.github.com/repos/${REPO_RILIS}/releases?per_page=30`, {
         headers: { Accept: 'application/vnd.github+json' },
+        ...(opsi?.paksa ? { cache: 'no-store' as const } : {}),
     })
-    if (!res.ok) throw new Error(`Cek pembaruan gagal (HTTP ${res.status})`)
+    if (!res.ok) {
+        if (res.status === 403 || res.status === 429) {
+            throw new Error('Batas cek pembaruan dari jaringan ini tercapai. Coba lagi beberapa menit lagi.')
+        }
+        throw new Error(`Cek pembaruan gagal (HTTP ${res.status})`)
+    }
 
     const info = pilihPembaruan((await res.json()) as RilisGithub[], platform, __VERSI_APP__, {
         staging: STAGING,
@@ -367,19 +373,22 @@ export function gabungUnduhan(dasar: DaftarUnduhan, baru?: DaftarUnduhan | null)
 const KUNCI_CACHE_UNDUHAN = STAGING ? 'cbt:unduhan-app:staging' : 'cbt:unduhan-app'
 
 /** Daftar unduhan terbaru, di-cache 1 jam (batas API GitHub tanpa token 60/jam per IP). */
-export async function cariUnduhan(): Promise<DaftarUnduhan> {
-    try {
-        const c = JSON.parse(localStorage.getItem(KUNCI_CACHE_UNDUHAN) ?? 'null') as { pada: number; data: DaftarUnduhan } | null
-        if (c && Date.now() - c.pada < TTL_CEK_PEMBARUAN_MS) {
-            return gabungUnduhan(UNDUHAN_TERBARU, c.data)
+export async function cariUnduhan(opsi?: { paksa?: boolean }): Promise<DaftarUnduhan> {
+    if (!opsi?.paksa) {
+        try {
+            const c = JSON.parse(localStorage.getItem(KUNCI_CACHE_UNDUHAN) ?? 'null') as { pada: number; data: DaftarUnduhan } | null
+            if (c && Date.now() - c.pada < TTL_CEK_PEMBARUAN_MS) {
+                return gabungUnduhan(UNDUHAN_TERBARU, c.data)
+            }
+        } catch {
+            // cache rusak / localStorage tidak tersedia
         }
-    } catch {
-        // cache rusak / localStorage tidak tersedia
     }
 
     try {
         const res = await fetchGithub(`https://api.github.com/repos/${REPO_RILIS}/releases?per_page=30`, {
             headers: { Accept: 'application/vnd.github+json' },
+            ...(opsi?.paksa ? { cache: 'no-store' as const } : {}),
         })
         if (!res.ok) throw new Error(`Gagal memuat daftar unduhan (HTTP ${res.status})`)
 
