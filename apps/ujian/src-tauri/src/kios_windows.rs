@@ -418,7 +418,7 @@ mod win32 {
 }
 
 #[cfg_attr(any(debug_assertions, not(target_os = "windows")), allow(dead_code))]
-pub fn apakah_jendela_tersembunyi_dwm(window: &tauri::WebviewWindow) -> bool {
+pub fn apakah_jendela_tersembunyi_dwm(window: &tauri::Window) -> bool {
     #[cfg(all(target_os = "windows", not(debug_assertions)))]
     if let Ok(hwnd) = window.hwnd() {
         return win32::status_cloaked_hwnd(hwnd.0) != 0;
